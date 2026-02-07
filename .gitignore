@@ -1,0 +1,9 @@
+﻿# Dependencies
+node_modules/
+.env
+*.pyc
+
+# Local data lake (track structure only)
+data/*
+!data/.gitkeep
+

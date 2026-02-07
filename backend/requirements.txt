@@ -1,0 +1,5 @@
+﻿fastapi==0.110.0
+uvicorn==0.29.0
+pandas==2.1.4
+earthengine-api==0.1.396
+

@@ -1,0 +1,59 @@
+name: climate-data-portal
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  
+  # Modern data stack (for super fast queries)
+  - duckdb=0.10              # Database that reads Parquet files
+  - polars=0.20              # Fast dataframe library (like pandas but 10x faster)
+  - pyarrow=15.0             # For reading/writing Parquet format
+  
+  # Geospatial tools (for maps and geographic data)
+  - gdal=3.8                 # Foundation for all GIS operations
+  - rasterio=1.3             # Read/write raster data (satellite images)
+  - geopandas=0.14           # Pandas + geography (work with shapefiles, GeoJSON)
+  - fiona=1.9                # Read/write vector formats
+  - shapely=2.0              # Geometric operations (buffers, intersections)
+  - pyproj=3.6               # Coordinate system transformations
+  
+  # Scientific computing
+  - numpy=1.26               # Arrays and math
+  - pandas=2.1               # DataFrames (traditional data manipulation)
+  - xarray=2024.1            # Multi-dimensional arrays (for climate data)
+  - scipy=1.11               # Scientific functions
+  - netcdf4=1.6              # Read NetCDF files (common climate format)
+  
+  # Visualization
+  - matplotlib=3.8           # Plotting library
+  
+  - pip                      # To install packages not in conda
+  - pip:
+      # Web framework (your API backend)
+      - fastapi==0.109.0
+      - uvicorn[standard]==0.27.0
+      - python-multipart==0.0.6
+      
+      # Google Earth Engine
+      - earthengine-api==0.1.384
+      
+      # Modern GIS tools
+      - rio-cogeo==5.1.0     # Convert GeoTIFF to Cloud Optimized GeoTIFF
+      
+      # Climate calculations
+      - climate-indices==1.0.2   # SPI, SPEI calculations
+      
+      # Utilities
+      - pydantic==2.5.3          # Data validation
+      - pydantic-settings==2.1.0
+      - python-dotenv==1.0.0     # Read .env files
+      - redis==5.0.1             # Caching (optional for now)
+      - httpx==0.26.0            # HTTP client
+      
+      # Testing
+      - pytest==7.4.4
+      - pytest-asyncio==0.23.3
+      
+      # Code formatting
+      - black==23.12.1
+      - ruff==0.1.9

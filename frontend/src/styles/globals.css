@@ -1,0 +1,100 @@
+﻿@import "./tokens.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer utilities {
+  /* Ensure `font-display` exists even if Tailwind doesn't generate a utility for it in this setup */
+  .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+@layer components {
+  /* Premium typography system (consistent hierarchy across the app) */
+  .ui-page-title {
+    font-family: var(--font-display);
+    @apply text-lg font-semibold tracking-tight text-gray-900 dark:text-slate-50;
+  }
+
+  .ui-kicker {
+    @apply text-[11px] font-semibold uppercase tracking-[0.18em] text-gray-500 dark:text-slate-400;
+  }
+
+  .ui-metric-title {
+    @apply text-xs font-semibold text-gray-700 dark:text-slate-200;
+  }
+
+  .ui-value {
+    @apply tabular-nums text-2xl font-bold tracking-tight text-gray-900 dark:text-slate-50;
+  }
+
+  .ui-value-lg {
+    @apply tabular-nums text-3xl font-bold tracking-tight text-gray-900 dark:text-slate-50;
+  }
+
+  .ui-unit {
+    @apply ml-1 text-base font-semibold text-gray-600 dark:text-slate-200;
+  }
+
+  .ui-subtle {
+    @apply text-[11px] text-gray-500 dark:text-slate-400;
+  }
+
+  .ui-meta-line {
+    @apply text-[11px] leading-relaxed text-gray-500 dark:text-slate-400;
+  }
+
+  .ui-meta-value {
+    @apply font-medium text-gray-700 dark:text-slate-100;
+  }
+}
+
+:root {
+  font-family: var(--font-sans, "Inter", system-ui, sans-serif);
+  color: #111827;
+  background: #f9fafb;
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+@media (max-width: 1280px) {
+  :root {
+    font-size: 16px;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  /* Premium canvas: subtle depth gradient using tokens.css */
+  background: var(--color-shell-bg);
+  color: var(--color-text-primary);
+  margin: 0;
+  min-height: 100vh;
+  font-family: var(--font-sans, "Inter", system-ui, sans-serif);
+}
+
+html.theme-dark body {
+  background: var(--color-shell-bg);
+  color: var(--color-text-primary);
+}
+
+::selection {
+  background: rgba(20, 184, 166, 0.25);
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+#root {
+  min-height: 100vh;
+  background: transparent;
+}

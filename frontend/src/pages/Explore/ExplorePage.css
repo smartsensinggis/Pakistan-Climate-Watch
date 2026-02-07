@@ -1,0 +1,72 @@
+.explore {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.explore__form {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  align-items: end;
+}
+
+.explore__form label {
+  display: flex;
+  flex-direction: column;
+  font-weight: 600;
+  gap: 0.4rem;
+}
+
+.explore__form select,
+.explore__form button {
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid #cbd5f5;
+  font-size: 1rem;
+}
+
+.explore__form button {
+  background: #0ea5e9;
+  color: #f8fafc;
+  font-weight: 600;
+  border: none;
+  cursor: pointer;
+}
+
+.explore__error {
+  color: #dc2626;
+  font-weight: 600;
+}
+
+.explore__hint {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #475569;
+}
+
+.explore__hint code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+    "Courier New", monospace;
+  font-size: 0.85em;
+  background: #f1f5f9;
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.35rem;
+}
+
+.explore__results table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+  border-radius: 0.75rem;
+  overflow: hidden;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.08);
+}
+
+.explore__results th,
+.explore__results td {
+  padding: 0.9rem 1rem;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: left;
+}
+
