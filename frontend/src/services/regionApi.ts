@@ -1,6 +1,8 @@
 import { apiClient } from "./apiClient";
 import { ENDPOINTS } from "../config/apiConfig";
 import type {
+  DemographicsData,
+  DistrictDemographics,
   DistrictDetail,
   FeatureCollection,
   DistrictSnapshotResponse,
@@ -40,6 +42,33 @@ export async function fetchDistrictSnapshots(
         latest_date: undefined,
         message: error?.response?.data?.detail ?? "No data available for this date",
       };
+    }
+    throw error;
+  }
+}
+
+/**
+ * Fetch demographics data for all districts.
+ * Data from Pakistan 2023 Census (PBS).
+ */
+export async function fetchDemographicsData(): Promise<DemographicsData> {
+  const response = await apiClient.get(ENDPOINTS.regions.demographics);
+  return response.data;
+}
+
+/**
+ * Fetch demographics for a specific district.
+ * Returns population, area, households, and density.
+ */
+export async function fetchDistrictDemographics(
+  districtId: string,
+): Promise<DistrictDemographics | null> {
+  try {
+    const response = await apiClient.get(ENDPOINTS.regions.districtDemographics(districtId));
+    return response.data;
+  } catch (error: any) {
+    if (error?.response?.status === 404) {
+      return null;
     }
     throw error;
   }

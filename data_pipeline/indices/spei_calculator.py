@@ -52,8 +52,27 @@ def compute_spei_monthly(
 
     start_year = int(df["date"].dt.year.min())
     end_year = int(df["date"].dt.year.max())
+    
     cal_start = max(config.calibration_start_year, start_year)
     cal_end = min(config.calibration_end_year, end_year)
+    cal_years = cal_end - cal_start + 1
+    
+    # Warn if calibration period was truncated due to data availability
+    if cal_start > config.calibration_start_year or cal_end < config.calibration_end_year:
+        print(
+            f"WARNING: SPEI calibration period truncated to {cal_start}-{cal_end} ({cal_years} years) "
+            f"due to data availability (data range: {start_year}-{end_year}). "
+            f"Standard calibration: {config.calibration_start_year}-{config.calibration_end_year}. "
+            f"SPEI values may not be directly comparable across districts with different calibration periods."
+        )
+    
+    # Validate minimum calibration period (same standard as SPI)
+    if cal_years < 20:
+        raise ValueError(
+            f"Insufficient calibration period for SPEI: {cal_start}-{cal_end} ({cal_years} years). "
+            f"SPEI requires at least 20 years for reliable statistics (WMO recommends 30+). "
+            f"Data range: {start_year}-{end_year}."
+        )
 
     parts: list[pd.DataFrame] = []
     col = f"spei{config.scale}"

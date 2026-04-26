@@ -46,7 +46,7 @@ def compute_vci(
     df["date"] = pd.to_datetime(df["date"])
     df["year"] = df["date"].dt.year
     if "period_key" not in df.columns:
-        df["period_key"] = df["date"].dt.strftime("%m-%d")
+        df["period_key"] = df["date"].dt.strftime("%j")
 
     df["ndvi"] = pd.to_numeric(df["ndvi"], errors="coerce")
 

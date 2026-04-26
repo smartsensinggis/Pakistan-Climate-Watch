@@ -6,9 +6,13 @@ import json
 import logging
 from typing import Any, Dict, List, Optional
 
+from app.config import settings   # pylint: disable=import-error
 from app.data.duckdb_client import db_client  # pylint: disable=import-error
 
 logger = logging.getLogger(__name__)
+
+# Cache for demographics data
+_demographics_cache: Optional[Dict[str, Any]] = None
 
 def list_provinces():
     """Return all provinces as a DataFrame."""
@@ -67,4 +71,52 @@ def list_district_features() -> List[Dict[str, Any]]:
 def get_district_feature_collection() -> Dict[str, Any]:
     """Return a GeoJSON FeatureCollection for all districts."""
     return {"type": "FeatureCollection", "features": list_district_features()}
+
+
+def load_demographics_data() -> Dict[str, Any]:
+    """Load demographics data from static JSON file.
+
+    Returns:
+        Dictionary with metadata and district demographics (population, area).
+    """
+    global _demographics_cache
+    if _demographics_cache is not None:
+        return _demographics_cache
+
+    demographics_path = settings.data_dir / "static" / "pakistan-districts-demographics.json"
+    if not demographics_path.exists():
+        logger.warning("Demographics file not found: %s", demographics_path)
+        return {"metadata": {}, "districts": {}}
+
+    try:
+        with open(demographics_path, "r", encoding="utf-8") as f:
+            _demographics_cache = json.load(f)
+        logger.info("Loaded demographics for %s districts", len(_demographics_cache.get("districts", {})))
+        return _demographics_cache
+    except Exception as exc:
+        logger.error("Failed to load demographics: %s", exc)
+        return {"metadata": {}, "districts": {}}
+
+
+def get_district_demographics(district_id: str) -> Optional[Dict[str, Any]]:
+    """Get demographics data for a specific district.
+
+    Args:
+        district_id: District identifier (e.g., 'pk-punjab-lahore')
+
+    Returns:
+        Dictionary with population, area_sqkm, households, or None if not found.
+    """
+    data = load_demographics_data()
+    districts = data.get("districts", {})
+    return districts.get(district_id)
+
+
+def get_all_demographics() -> Dict[str, Any]:
+    """Get all demographics data including metadata.
+
+    Returns:
+        Full demographics dictionary with metadata and all districts.
+    """
+    return load_demographics_data()
 

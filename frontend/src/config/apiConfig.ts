@@ -14,6 +14,8 @@ export const ENDPOINTS = {
     detail: (districtId: string) => `/regions/districts/${districtId}`,
     geojson: "/regions/districts/map",
     snapshots: (variableId: string) => `/regions/snapshots/${variableId}`,
+    demographics: "/regions/demographics",
+    districtDemographics: (districtId: string) => `/regions/demographics/${districtId}`,
   },
   metadata: {
     freshness: "/metadata/freshness",

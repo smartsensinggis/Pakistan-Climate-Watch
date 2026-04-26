@@ -12,10 +12,10 @@ const FIXED_LEGEND_SCALES: Record<string, { min: number; max: number; gradient: 
   temperature_2m: { min: 0, max: 45, gradient: "linear-gradient(to right, #2563eb, #ffffff, #dc2626)" },
   temperature_2m_max: { min: 15, max: 50, gradient: "linear-gradient(to right, #fbbf24, #dc2626, #7f1d1d)" },
   temperature_2m_min: { min: -10, max: 35, gradient: "linear-gradient(to right, #3b82f6, #ffffff, #fbbf24)" },
-  precipitation: { min: 0, max: 300, gradient: "linear-gradient(to right, #fef3c7, #3b82f6, #1e3a8a)" },
-  total_precipitation: { min: 0, max: 300, gradient: "linear-gradient(to right, #fef3c7, #3b82f6, #1e3a8a)" },
+  precipitation: { min: 0, max: 80, gradient: "linear-gradient(to right, #7dd3fc, #2563eb, #312e81)" },
+  total_precipitation: { min: 0, max: 80, gradient: "linear-gradient(to right, #7dd3fc, #2563eb, #312e81)" },
   vci: { min: 0, max: 100, gradient: "linear-gradient(to right, #7f1d1d, #fbbf24, #15803d)" },
-  precipitation_anomaly: { min: -100, max: 100, gradient: "linear-gradient(to right, #7f1d1d, #ffffff, #1e3a8a)" },
+  relative_humidity: { min: 0, max: 100, gradient: "linear-gradient(to right, #f8fafc, #60a5fa, #1e3a8a)" },
 };
 
 interface MapLegendProps {
@@ -25,7 +25,7 @@ interface MapLegendProps {
   districtCount: number;
 }
 
-export function MapLegend({ variable, min, max }: MapLegendProps) {
+export function MapLegend({ variable, min, max, districtCount }: MapLegendProps) {
   const [isExpanded, setIsExpanded] = useState(false);
 
   const isIndex = variable.includes("spi") || variable.includes("spei");
@@ -56,10 +56,33 @@ export function MapLegend({ variable, min, max }: MapLegendProps) {
     if (min === max) {
       return [{ value: min, color: "#e2e8f0", label: "No variation" }];
     }
+    
+    if (variable === "precipitation" || variable === "total_precipitation") {
+      return [
+        { value: min, color: "#7dd3fc", label: "Dry" },
+        { value: mid, color: "#2563eb", label: "Moderate" },
+        { value: max, color: "#312e81", label: "Heavy" },
+      ];
+    }
+    if (variable === "vci") {
+      return [
+        { value: min, color: "#7f1d1d", label: "Severe Stress" },
+        { value: mid, color: "#fbbf24", label: "Moderate" },
+        { value: max, color: "#15803d", label: "Favorable" },
+      ];
+    }
+    if (variable === "relative_humidity") {
+      return [
+        { value: min, color: "#f8fafc", label: "Dry" },
+        { value: mid, color: "#60a5fa", label: "Humid" },
+        { value: max, color: "#1e3a8a", label: "Very Humid" },
+      ];
+    }
+
     return [
-      { value: min, color: "#0ea5e9", label: "Low" },
-      { value: mid, color: "#f8fafc", label: "Normal" },
-      { value: max, color: "#ef4444", label: "High" },
+      { value: min, color: "#2563eb", label: "Low" },
+      { value: mid, color: "#ffffff", label: "Normal" },
+      { value: max, color: "#dc2626", label: "High" },
     ];
   };
 
@@ -72,7 +95,7 @@ export function MapLegend({ variable, min, max }: MapLegendProps) {
       : fallbackGradient;
 
   return (
-    <div className="absolute bottom-6 left-6 w-80 overflow-hidden rounded-lg bg-white/95 shadow-lg transition-all duration-300 dark:bg-slate-950/95">
+    <div className="absolute bottom-6 left-6 z-10 w-80 overflow-hidden rounded-lg bg-white/95 shadow-lg transition-all duration-300 dark:bg-slate-950/95">
       {!isExpanded && (
         <button
           type="button"
@@ -80,10 +103,17 @@ export function MapLegend({ variable, min, max }: MapLegendProps) {
           className="w-full px-4 py-3 transition-colors hover:bg-gray-50 dark:hover:bg-slate-900/60"
         >
           <div className="mb-2 flex items-center justify-between">
-            <span className="text-sm font-semibold text-gray-800 dark:text-slate-100">
-              {variable.toUpperCase()}
-            </span>
-            <ChevronUp className="h-4 w-4 text-gray-600 dark:text-slate-300" />
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold text-gray-800 dark:text-slate-100">
+                {variable.toUpperCase()}
+              </span>
+              {districtCount > 0 && (
+                <span className="text-[10px] bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded text-slate-500">
+                  {districtCount} dist.
+                </span>
+              )}
+            </div>
+            <ChevronDown className="h-4 w-4 text-gray-600 dark:text-slate-300" />
           </div>
 
           <div
@@ -108,10 +138,17 @@ export function MapLegend({ variable, min, max }: MapLegendProps) {
             onClick={() => setIsExpanded(false)}
             className="flex w-full items-center justify-between px-4 py-3 transition-colors hover:bg-gray-50 dark:hover:bg-slate-900/60"
           >
-            <span className="text-sm font-semibold text-gray-800 dark:text-slate-100">
-              {variable.toUpperCase()}
-            </span>
-            <ChevronDown className="h-4 w-4 text-gray-600 dark:text-slate-300" />
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold text-gray-800 dark:text-slate-100">
+                {variable.toUpperCase()}
+              </span>
+              {districtCount > 0 && (
+                <span className="text-[10px] bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded text-slate-500">
+                  {districtCount} dist.
+                </span>
+              )}
+            </div>
+            <ChevronUp className="h-4 w-4 text-gray-600 dark:text-slate-300" />
           </button>
 
           <div className="px-4 pb-4">

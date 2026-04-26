@@ -22,7 +22,7 @@ An end-to-end climate data portal for Pakistan. It includes:
 - Backend: FastAPI
 - Frontend: React + Vite
 - Data: GeoParquet / parquet outputs
-- Pipeline: Python jobs in `data-pipeline/`
+- Pipeline: Python jobs in `data_pipeline/`
 
 ## Quickstart (Local Development)
 
@@ -74,7 +74,7 @@ Follow the [data setup guide](docs/data-setup.md) to prepare the `data/` directo
 
 ## Data pipeline
 
-The pipeline lives in `data-pipeline/` and includes download + ETL jobs for:
+The pipeline lives in `data_pipeline/` and includes download + ETL jobs for:
 - ERA5 temperature
 - CHIRPS rainfall
 - MODIS NDVI / VCI
@@ -85,7 +85,7 @@ The ERA5 and CHIRPS jobs accept `--start-date` / `--end-date`. For big ranges, u
 
 ```bash
 conda activate climate-data-portal
-cd data-pipeline
+cd data_pipeline
 
 # Download both temperature + rainfall for 2010-2018 inclusive
 python -m data_pipeline.jobs.backfill_timeseries --start-year 2010 --end-year 2018
@@ -102,7 +102,7 @@ NDVI comes from MODIS MOD13Q1 (16-day composites). The job applies the QA mask, 
 
 ```bash
 conda activate climate-data-portal
-cd data-pipeline
+cd data_pipeline
 
 python -m data_pipeline.jobs.download_ndvi --start-date 2000-02-18 --end-date 2001-12-31
 ```
@@ -114,7 +114,7 @@ Run it year-by-year (or in batches) until you have 2000 to present. The job merg
 ```
 backend/            # FastAPI backend
 frontend/           # React frontend
-data-pipeline/      # ETL + download jobs
+data_pipeline/      # ETL + download jobs
 data/               # Local data lake (GeoParquet, etc.)
 docs/               # Technical documentation
 infrastructure/     # Docker + scripts

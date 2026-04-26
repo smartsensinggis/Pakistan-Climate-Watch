@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
@@ -10,8 +10,8 @@ import pandas as pd
 
 @dataclass(frozen=True)
 class EtccdiConfig:
-    # For TN90p baseline
-    calibration_start_year: int = 1991
+    # For TN90p baseline (1980-2020 = stable long baseline)
+    calibration_start_year: int = 1980
     calibration_end_year: int = 2020
     # Heatwave threshold for HWDI
     hwdi_tmax_threshold_c: float = 40.0
@@ -93,6 +93,12 @@ def compute_tn90p_thresholds(temp_df: pd.DataFrame, config: EtccdiConfig) -> pd.
     ].copy()
     if baseline.empty:
         raise ValueError("No baseline rows available for TN90p threshold computation.")
+    
+    # Remove Feb 29 to use 365-day calendar (standard for ETCCDI indices)
+    # This ensures consistent day-of-year across leap and non-leap years
+    # Reference: Zhang et al. (2011), ETCCDI documentation
+    baseline = baseline[~((baseline["date"].dt.month == 2) & (baseline["date"].dt.day == 29))]
+    
     baseline["_doy"] = baseline["date"].dt.dayofyear
     baseline["temp_min"] = pd.to_numeric(baseline["temp_min"], errors="coerce")
     thresholds = (
@@ -110,6 +116,10 @@ def compute_tn90p_yearly(temp_df: pd.DataFrame, thresholds: pd.DataFrame) -> pd.
     """Compute TN90p: % of days where Tmin > baseline 90th percentile for that day-of-year."""
     df = temp_df.copy()
     df["date"] = pd.to_datetime(df["date"])
+    
+    # Remove Feb 29 to match 365-day calendar used in threshold computation
+    df = df[~((df["date"].dt.month == 2) & (df["date"].dt.day == 29))]
+    
     df["_year"] = df["date"].dt.year
     df["_doy"] = df["date"].dt.dayofyear.astype(int)
     df["district_id"] = df["district_id"].astype(str)

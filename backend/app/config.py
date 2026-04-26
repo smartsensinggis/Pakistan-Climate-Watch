@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import List, Optional, Sequence
+from typing import List, Optional
 
 from pydantic import Field, computed_field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -72,7 +72,8 @@ class Settings(BaseSettings):
     @property
     def cors_origins(self) -> List[str]:
         """Normalized CORS origins as a list (derived from CORS_ORIGINS)."""
-        return [origin.strip() for origin in self.cors_origins_raw.split(",") if origin.strip()]
+        raw = str(getattr(self, "cors_origins_raw", ""))
+        return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
     model_config = SettingsConfigDict(
         env_file=str(ENV_FILE),

@@ -8,18 +8,20 @@ const iso = (date: Date) => formatISO(date, { representation: "date" });
 export type DistrictOverviewVariable =
   | "temp_mean"
   | "precipitation"
-  | "precipitation_anomaly"
   | "ndvi"
   | "vci"
   | "spi3"
   | "spi6"
   | "spi12"
-  | "spei6";
+  | "spei6"
+  | "relative_humidity";
 
 export type DistrictOverviewData = {
   series: Record<DistrictOverviewVariable, TimeSeriesPoint[]>;
   loading: boolean;
   error?: string;
+  /** Variables that returned no data (404). Shown as info, not an error, when some data loaded. */
+  missingVariables?: string[];
   perVariableError: Partial<Record<DistrictOverviewVariable, string>>;
   range: { start: string; end: string };
 };
@@ -27,13 +29,13 @@ export type DistrictOverviewData = {
 const DEFAULT_SERIES: Record<DistrictOverviewVariable, TimeSeriesPoint[]> = {
   temp_mean: [],
   precipitation: [],
-  precipitation_anomaly: [],
   ndvi: [],
   vci: [],
   spi3: [],
   spi6: [],
   spi12: [],
   spei6: [],
+  relative_humidity: [],
 };
 
 const sanitizeAndSort = (points: TimeSeriesPoint[] | undefined): TimeSeriesPoint[] => {
@@ -51,6 +53,7 @@ export function useDistrictOverviewData(
   const [series, setSeries] = useState(DEFAULT_SERIES);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
+  const [missingVariables, setMissingVariables] = useState<string[]>([]);
   const [perVariableError, setPerVariableError] = useState<
     Partial<Record<DistrictOverviewVariable, string>>
   >({});
@@ -83,6 +86,7 @@ export function useDistrictOverviewData(
     if (!districtId) {
       setSeries(DEFAULT_SERIES);
       setError(undefined);
+      setMissingVariables([]);
       setPerVariableError({});
       setLoading(false);
       return;
@@ -96,13 +100,13 @@ export function useDistrictOverviewData(
       const variables: DistrictOverviewVariable[] = [
         "temp_mean",
         "precipitation",
-        "precipitation_anomaly",
         "ndvi",
         "vci",
         "spi3",
         "spi6",
         "spi12",
         "spei6",
+        "relative_humidity",
       ];
 
       const results = await Promise.allSettled(
@@ -124,18 +128,19 @@ export function useDistrictOverviewData(
       const nextSeries: Record<DistrictOverviewVariable, TimeSeriesPoint[]> = {
         temp_mean: [],
         precipitation: [],
-        precipitation_anomaly: [],
         ndvi: [],
         vci: [],
         spi3: [],
         spi6: [],
         spi12: [],
         spei6: [],
+        relative_humidity: [],
       };
       const nextErrors: Partial<Record<DistrictOverviewVariable, string>> = {};
       const hardFailed: string[] = [];
       const noData: string[] = [];
 
+      let connectionError: string | undefined;
       results.forEach((result, index) => {
         const variableId = variables[index];
         if (!variableId) return;
@@ -145,12 +150,15 @@ export function useDistrictOverviewData(
         }
         const reason: any = result.reason;
         const status = reason?.response?.status;
+        const isNetworkError = reason?.code === "ERR_NETWORK" || reason?.message?.includes("Network Error");
         if (status === 404) {
-          // No data is expected sometimes; treat as empty, not fatal.
           noData.push(variableId);
           return;
         }
         hardFailed.push(variableId);
+        if (status === 503 || isNetworkError) {
+          connectionError = reason?.response?.data?.detail ?? (isNetworkError ? "Cannot reach backend. Is the API running?" : "Backend temporarily unavailable.");
+        }
         nextErrors[variableId] = "Failed to load data.";
       });
 
@@ -159,21 +167,29 @@ export function useDistrictOverviewData(
 
       const succeededCount = Object.values(nextSeries).filter((arr) => arr.length > 0).length;
       if (succeededCount === 0) {
+        setMissingVariables([]);
         if (hardFailed.length > 0) {
-          setError("Unable to load district climate data right now. Check the backend/API connection.");
+          setError(
+            connectionError
+              ? `Unable to load district climate data. ${connectionError}`
+              : "Unable to load district climate data right now. Check the backend/API connection.",
+          );
         } else if (noData.length > 0) {
           setError("No data available for this district in the last 12 months.");
         } else {
           setError("Unable to load district climate data right now.");
         }
-      } else if (hardFailed.length > 0 || noData.length > 0) {
-        const parts = [
-          hardFailed.length ? `failed: ${hardFailed.join(", ")}` : null,
-          noData.length ? `no data: ${noData.join(", ")}` : null,
-        ].filter(Boolean);
-        setError(`Some feeds are missing (${parts.join(" · ")}).`);
       } else {
-        setError(undefined);
+        setMissingVariables(noData);
+        if (hardFailed.length > 0) {
+          const parts = [
+            hardFailed.length ? `failed: ${hardFailed.join(", ")}` : null,
+            noData.length ? `no data: ${noData.join(", ")}` : null,
+          ].filter(Boolean);
+          setError(`Some feeds failed (${parts.join(" · ")}).`);
+        } else {
+          setError(undefined);
+        }
       }
 
       setLoading(false);
@@ -185,6 +201,6 @@ export function useDistrictOverviewData(
     };
   }, [districtId, dataId, latestByVariable]);
 
-  return { series, loading, error, perVariableError, range };
+  return { series, loading, error, missingVariables, perVariableError, range };
 }
 

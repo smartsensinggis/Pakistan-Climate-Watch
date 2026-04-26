@@ -1,4 +1,4 @@
-﻿"""Canonical list of climate variables exposed by the portal."""
+"""Canonical list of climate variables exposed by the portal."""
 
 from __future__ import annotations
 
@@ -44,14 +44,24 @@ CLIMATE_VARIABLES = [
         "data_path": "data/timeseries/rainfall/chirps_district_daily",
     },
     {
-        "id": "precipitation_anomaly",
-        "name": "Rainfall Anomaly",
+        "id": "relative_humidity",
+        "name": "Relative Humidity",
         "unit": "%",
-        "source": "CHIRPS",
-        "frequency": ["monthly", "yearly"],
-        "category": "precipitation",
+        "source": "ERA5-Land",
+        "frequency": ["daily", "monthly", "yearly"],
+        "category": "atmospheric",
         "status": "production",
-        "data_path": "data/timeseries/rainfall/precipitation_anomaly",
+        "data_path": "data/timeseries/humidity/district_daily",
+    },
+    {
+        "id": "dewpoint_temp",
+        "name": "Dewpoint Temperature",
+        "unit": "°C",
+        "source": "ERA5-Land",
+        "frequency": ["daily", "monthly", "yearly"],
+        "category": "atmospheric",
+        "status": "production",
+        "data_path": "data/timeseries/humidity/district_daily",
     },
     {
         "id": "ndvi",

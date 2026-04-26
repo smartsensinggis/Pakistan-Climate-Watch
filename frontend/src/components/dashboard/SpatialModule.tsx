@@ -8,14 +8,87 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import "./dashboard-modules.css";
 import { useDistrictGeoJSON } from "../../hooks/useDistrictGeoJSON";
 import { useDashboardStore, type SelectedRegion } from "../../state/dashboardStore";
-import type { DistrictSnapshotResponse } from "../../types/regions";
-import { MapLegend } from "../MapLegend";
+import type { DemographicsData, DistrictSnapshotResponse } from "../../types/regions";
+import { fetchDemographicsData } from "../../services/regionApi";
+import { MapLegend } from '../MapLegend';
+import SpatialStatsPanel from './SpatialStatsPanel';
 import { getNdviColor } from "../../utils/colorScales";
-const MAP_STYLE = "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json";
+type BasemapOption = { id: string; label: string; url: string };
+
+const BASEMAPS: BasemapOption[] = [
+  { id: "streets", label: "Streets", url: "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json"},
+  { id: "dark-canvas", label: "Dark Canvas", url: "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"},
+  { id: "light-canvas", label: "Light Canvas", url: "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json"},
+  { id: "imagery", label: "Imagery", url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"},
+  { id: "topographic", label: "Topographic", url: "https://a.tile.opentopomap.org/{z}/{x}/{y}.png"},
+];
+
+const DEFAULT_BASEMAP = BASEMAPS[0];
 const SOURCE_ID = "districts";
+const PAK_BOUNDARY_SOURCE = "pak-boundary";
+const PAK_BOUNDARY_LAYER = "pak-boundary-outline";
 const FILL_LAYER_ID = "district-fill";
 const OUTLINE_LAYER_ID = "district-outline";
+const SELECTION_GLOW_ID = "district-selection-glow";
 const HIGHLIGHT_LAYER_ID = "district-highlight";
+const CHART_HIGHLIGHT_LAYER_ID = "district-chart-highlight";
+
+/**
+ * Merge district geometries into province-level MultiPolygons.
+ * Returns a FeatureCollection with one feature per province (province_id property)
+ * plus one "national" feature combining everything.
+ */
+const buildMergedBoundaries = (
+  geoData: GeoJSONFeatureCollection | undefined,
+): GeoJSONFeatureCollection => {
+  const empty: GeoJSONFeatureCollection = { type: "FeatureCollection", features: [] };
+  if (!geoData?.features?.length) return empty;
+
+  const byProvince = new Map<string, number[][][]>();
+  const allRings: number[][][] = [];
+
+  for (const feature of geoData.features) {
+    const geom = feature.geometry as any;
+    const provId = String((feature.properties as any)?.province_id ?? "");
+    if (!geom) continue;
+
+    const rings: number[][][] = [];
+    if (geom.type === "Polygon") {
+      rings.push(...geom.coordinates);
+    } else if (geom.type === "MultiPolygon") {
+      for (const poly of geom.coordinates) rings.push(...poly);
+    }
+
+    allRings.push(...rings);
+    if (provId) {
+      const existing = byProvince.get(provId) ?? [];
+      existing.push(...rings);
+      byProvince.set(provId, existing);
+    }
+  }
+
+  const features: any[] = [];
+
+  // National boundary
+  if (allRings.length) {
+    features.push({
+      type: "Feature",
+      properties: { boundary_type: "national" },
+      geometry: { type: "MultiPolygon", coordinates: allRings.map((r) => [r]) },
+    });
+  }
+
+  // Per-province boundaries
+  for (const [provId, rings] of byProvince) {
+    features.push({
+      type: "Feature",
+      properties: { boundary_type: "province", province_id: provId },
+      geometry: { type: "MultiPolygon", coordinates: rings.map((r) => [r]) },
+    });
+  }
+
+  return { type: "FeatureCollection", features };
+};
 
 const extendBounds = (bounds: LngLatBounds, coords: any): void => {
   if (!coords) return;
@@ -42,16 +115,14 @@ const FIXED_COLOR_SCALES: Record<string, { min: number; max: number; colors: [nu
   temperature_2m_max: { min: 15, max: 50, colors: [[251, 191, 36], [220, 38, 38], [127, 29, 29]] },
   temperature_2m_min: { min: -10, max: 35, colors: [[59, 130, 246], [255, 255, 255], [251, 191, 36]] },
   
-  // Precipitation (mm) - monthly totals typically 0-300mm
-  precipitation: { min: 0, max: 300, colors: [[254, 243, 199], [59, 130, 246], [30, 58, 138]] }, // cream → blue → navy
-  total_precipitation: { min: 0, max: 300, colors: [[254, 243, 199], [59, 130, 246], [30, 58, 138]] },
+  // Removed fixed precipitation so they automatically use dynamic bounds while keeping the premium colors
   
   // Vegetation indices
   ndvi: { min: 0, max: 0.8, colors: [[120, 53, 15], [250, 204, 21], [21, 128, 61]] },            // brown → yellow → green
   vci: { min: 0, max: 100, colors: [[127, 29, 29], [251, 191, 36], [21, 128, 61]] },             // dark red → amber → green
-  
-  // Precipitation anomaly (%)
-  precipitation_anomaly: { min: -100, max: 100, colors: [[127, 29, 29], [255, 255, 255], [30, 58, 138]] }, // brown → white → blue
+
+  // Humidity
+  relative_humidity: { min: 0, max: 100, colors: [[248, 250, 252], [96, 165, 250], [30, 58, 138]] }, // white → light blue → dark blue
 };
 
 /**
@@ -63,6 +134,25 @@ const colorForFixedScale = (
   dynamicMin: number,
   dynamicMax: number,
 ): { color: string; label: string } => {
+  if (variableId === "precipitation" || variableId === "total_precipitation") {
+    // Precipitation mapping needs to automatically adjust to the heaviest storm of the day!
+    // We use a square-root stretch (pow 0.6) so weak rain still becomes visually prominent against dry areas.
+    const min = 0;
+    const max = Math.max(1, dynamicMax); // Never scale to less than 1mm to prevent noise 
+    const linearT = Math.max(0, Math.min(1, (value - min) / (max - min)));
+    const t = Math.pow(linearT, 0.6); // Non-linear rain stretch
+    
+    const colors = [[125, 211, 252], [37, 99, 235], [49, 46, 129]];
+    const [low, mid, high] = colors;
+    const blend = (a: number[], b: number[], MathT: number) =>
+      a.map((v, i) => Math.round(v + (b[i] - v) * MathT));
+    const rgb = t <= 0.5 ? blend(low, mid, t * 2) : blend(mid, high, (t - 0.5) * 2);
+    return { 
+      color: `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`, 
+      label: t < 0.33 ? "Dry" : t > 0.66 ? "Heavy" : "Moderate"
+    };
+  }
+
   const fixedScale = FIXED_COLOR_SCALES[variableId];
   
   if (fixedScale) {
@@ -122,35 +212,21 @@ const colorForLinear = (
   return { color, label };
 };
 
-const buildFillExpression = (
+/**
+ * Build a MapLibre filter that shows only the selected region's features.
+ * Returns null when nothing is selected (= show all).
+ */
+const buildRegionFilter = (
   selectedRegion: SelectedRegion | undefined,
-): ExpressionSpecification => [
-      "case",
-      getHighlightExpression(selectedRegion),
-      "#38d7c1",
-  ["get", "metric_color"],
-];
-
-const legendGradient = (variableId: string) => {
-  if (variableId.startsWith("spi") || variableId.startsWith("spei")) {
-    return "linear-gradient(90deg,#7f1d1d,#dc2626,#f59e0b,#e2e8f0,#60a5fa,#2563eb,#1e3a8a)";
-  }
-  return "linear-gradient(90deg,#0ea5e9,#f8fafc,#ef4444)";
-};
-
-const getHighlightExpression = (
-  selectedRegion: SelectedRegion | undefined,
-): ExpressionSpecification => {
-  if (!selectedRegion) {
-    return ["==", ["get", "district_id"], ""];
-  }
+): ExpressionSpecification | null => {
+  if (!selectedRegion) return null;
   if (selectedRegion.level === "district") {
     return ["==", ["get", "district_id"], selectedRegion.code ?? ""];
   }
   if (selectedRegion.level === "province") {
     return ["==", ["get", "province_id"], selectedRegion.code ?? ""];
   }
-  return ["==", ["get", "district_id"], ""];
+  return null;
 };
 
 type SpatialModuleProps = {
@@ -160,10 +236,31 @@ type SpatialModuleProps = {
   targetDate?: string;
   snapshots?: DistrictSnapshotResponse;
   snapshotsLoading?: boolean;
-  snapshotsError?: string;
+  snapshotsError?: string | null;
   fullBleed?: boolean;
+  highlightDistrictId?: string;
   showHeader?: boolean;
   onOpenModal?: (districtId: string) => void;
+  showDensityLayer?: boolean;
+  onMapReady?: (map: maplibregl.Map) => void;
+  selectedProvinceId?: string;
+  selectedDistrictId?: string;
+};
+
+/**
+ * Population density color scale
+ * Pakistan district densities range from ~2/km² (Chagai) to ~24,000/km² (Lahore city)
+ * Using a logarithmic-ish scale for better visual distribution
+ */
+const colorForDensity = (density: number): { color: string; label: string } => {
+  // Density categories (people per km²)
+  if (density < 50) return { color: "#f1f5f9", label: "Very Low (<50)" };
+  if (density < 150) return { color: "#bfdbfe", label: "Low (50-150)" };
+  if (density < 300) return { color: "#60a5fa", label: "Moderate (150-300)" };
+  if (density < 500) return { color: "#3b82f6", label: "Medium (300-500)" };
+  if (density < 1000) return { color: "#2563eb", label: "High (500-1k)" };
+  if (density < 3000) return { color: "#1d4ed8", label: "Very High (1k-3k)" };
+  return { color: "#1e3a8a", label: "Extreme (>3k)" };
 };
 
 export const SpatialModule = ({
@@ -175,8 +272,13 @@ export const SpatialModule = ({
   snapshotsLoading,
   snapshotsError,
   fullBleed = false,
+  highlightDistrictId,
   showHeader = true,
   onOpenModal,
+  showDensityLayer = false,
+  onMapReady,
+  selectedProvinceId,
+  selectedDistrictId,
 }: SpatialModuleProps) => {
   const mapContainer = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -184,8 +286,14 @@ export const SpatialModule = ({
   const variableNameRef = useRef(variableName);
   const variableUnitRef = useRef(variableUnit);
   const onOpenModalRef = useRef(onOpenModal);
+  const selectedRegionRef = useRef<any>(null);
   const [mapReady, setMapReady] = useState(false);
+  const [styleVersion, setStyleVersion] = useState(0);
   const [legendOpen, setLegendOpen] = useState(true);
+  const [activeBasemap, setActiveBasemap] = useState<BasemapOption>(DEFAULT_BASEMAP);
+  const [basemapMenuOpen, setBasemapMenuOpen] = useState(false);
+  const needsLayerRebuild = useRef(false);
+  const isInitialBasemap = useRef(true);
   const [hoverInfo, setHoverInfo] = useState<{
     x: number;
     y: number;
@@ -193,6 +301,11 @@ export const SpatialModule = ({
     value?: number;
     date?: string;
     label?: string;
+    districtId?: string;
+    provinceName?: string;
+    population?: number;
+    areaSqkm?: number;
+    density?: number;
   } | null>(null);
   const { data, loading, error } = useDistrictGeoJSON();
   const { selectedRegion, setSelectedRegion, setActiveProvince } = useDashboardStore(
@@ -203,12 +316,17 @@ export const SpatialModule = ({
     }),
   );
 
-  const selectedFeature = useMemo(() => {
-    if (!data || !selectedRegion) return undefined;
-    return data.features.find(
-      (feature) => feature.properties?.district_id === selectedRegion.code,
-    );
-  }, [data, selectedRegion]);
+  // Demographics data (population, area) from 2023 Census
+  const demographicsRef = useRef<DemographicsData | null>(null);
+  useEffect(() => {
+    fetchDemographicsData()
+      .then((data) => {
+        demographicsRef.current = data;
+      })
+      .catch((err) => {
+        console.warn("Failed to load demographics data:", err);
+      });
+  }, []);
 
   const nationalBounds = useMemo(() => {
     if (!data) return null;
@@ -219,106 +337,27 @@ export const SpatialModule = ({
     return bounds.isEmpty() ? null : bounds;
   }, [data]);
 
+  const mergedBoundaries = useMemo(
+    () => buildMergedBoundaries(data as GeoJSONFeatureCollection | undefined),
+    [data],
+  );
+
   useEffect(() => {
     variableNameRef.current = variableName;
     variableUnitRef.current = variableUnit;
     onOpenModalRef.current = onOpenModal;
   }, [variableName, variableUnit, onOpenModal]);
 
-  useEffect(() => {
-    popupRef.current?.remove();
-    popupRef.current = null;
-    setHoverInfo(null);
-  }, [variableId, targetDate, snapshots?.latest_date, snapshots?.count]);
-
-  useEffect(() => {
-    if (mapRef.current || !mapContainer.current) return;
-    const map = new maplibregl.Map({
-      container: mapContainer.current,
-      style: MAP_STYLE,
-      center: [69.3, 30.6],
-      zoom: 5.2,
-    });
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
-    map.on("load", () => setMapReady(true));
-    map.on("click", FILL_LAYER_ID, (event) => {
-      const feature = event.features?.[0];
-      const districtId = feature?.properties?.district_id;
-      const dataId = feature?.properties?.data_id;
-      const provinceId = feature?.properties?.province_id
-        ? String(feature.properties.province_id)
-        : undefined;
-      const provinceName = feature?.properties?.province_name
-        ? String(feature.properties.province_name)
-        : undefined;
-      if (districtId) {
-        if (provinceId) {
-          setActiveProvince(provinceId, provinceName);
-        }
-        setSelectedRegion({
-          level: "district",
-          code: String(districtId),
-          name: feature?.properties?.district_name ?? String(districtId),
-          data_id: dataId ? String(dataId) : undefined,
-        });
-        const props: any = feature?.properties ?? {};
-        const value =
-          typeof props.metric_value === "number"
-            ? props.metric_value
-            : typeof props.metric_value === "string"
-              ? Number(props.metric_value)
-              : undefined;
-        const label = props.metric_label as string | undefined;
-        const date = props.metric_date ? new Date(props.metric_date).toLocaleDateString() : "—";
-        const popup = popupRef.current ?? new maplibregl.Popup({ closeButton: false });
-        const container = document.createElement("div");
-        container.className = "spatial-popup";
-        const name = variableNameRef.current;
-        const unit = variableUnitRef.current;
-        container.innerHTML = `
-          <div class="spatial-popup__title">${props.district_name ?? "District"}</div>
-          <div class="spatial-popup__row">
-            <span class="spatial-popup__label">${name ?? "Value"}</span>
-            <span class="spatial-popup__value">
-              ${
-                typeof value === "number"
-                  ? `${value.toFixed(2)}${unit ? ` ${unit}` : ""}`
-                  : "No data"
-              }
-            </span>
-          </div>
-          <div class="spatial-popup__meta">
-            <span class="spatial-popup__meta-label">Class</span>
-            <span>${label ?? "—"}</span>
-          </div>
-          <div class="spatial-popup__meta">
-            <span class="spatial-popup__meta-label">Date</span>
-            <span>${date}</span>
-          </div>
-          <button class="spatial-popup__action" type="button">View time-series</button>
-        `;
-        container
-          .querySelector(".spatial-popup__action")
-          ?.addEventListener("click", () => onOpenModalRef.current?.(String(districtId)));
-        popup.setLngLat(event.lngLat).setDOMContent(container).addTo(map);
-        popupRef.current = popup;
-      } else if (provinceId) {
-        setActiveProvince(provinceId, provinceName);
-        setSelectedRegion({
-          level: "province",
-          code: provinceId,
-          name: provinceName ?? "Province",
-        });
-      }
-    });
-    mapRef.current = map;
-
-    return () => {
-      popupRef.current?.remove();
-      map.remove();
-      mapRef.current = null;
-    };
-  }, [setSelectedRegion, setActiveProvince]);
+  // Unified region selection (favors props over store)
+  const resolvedRegion = useMemo(() => {
+    if (selectedDistrictId) {
+      return { level: "district" as const, code: selectedDistrictId, name: "" };
+    }
+    if (selectedProvinceId) {
+      return { level: "province" as const, code: selectedProvinceId, name: "" };
+    }
+    return selectedRegion;
+  }, [selectedRegion, selectedProvinceId, selectedDistrictId]);
 
   const choroplethStats = useMemo(() => {
     if (!snapshots?.snapshots.length) return undefined;
@@ -341,6 +380,35 @@ export const SpatialModule = ({
 
   const enrichedGeoJSON = useMemo(() => {
     if (!data) return undefined;
+
+    // When density layer is active, use demographics data for coloring
+    if (showDensityLayer) {
+      const demographics = demographicsRef.current?.districts ?? {};
+      return {
+        ...data,
+        features: data.features.map((feature) => {
+          const districtId = feature.properties?.district_id;
+          const demo = districtId ? demographics[String(districtId)] : undefined;
+          const population = demo?.population;
+          const areaSqkm = demo?.area_sqkm;
+          const density = population && areaSqkm ? population / areaSqkm : undefined;
+          const colorMeta = typeof density === "number"
+            ? colorForDensity(density)
+            : { color: NO_DATA_COLOR, label: "No data" };
+          return {
+            ...feature,
+            properties: {
+              ...feature.properties,
+              metric_value: density ?? null,
+              metric_date: null,
+              metric_color: colorMeta.color,
+              metric_label: colorMeta.label,
+            },
+          };
+        }),
+      };
+    }
+
     if (!snapshots?.snapshots.length) {
       return {
         ...data,
@@ -393,134 +461,482 @@ export const SpatialModule = ({
         };
       }),
     };
-  }, [data, snapshots, variableId, choroplethStats]);
+  }, [data, snapshots, variableId, choroplethStats, showDensityLayer]);
+
+  // State references securely available outside react closure mechanics (Watcher/Transitions)
+  const latestDataRef = useRef<{
+    enrichedGeoJSON?: object;
+    mergedBoundaries?: object;
+    selectedRegion?: SelectedRegion;
+  }>({});
 
   useEffect(() => {
-    if (!mapReady || !enrichedGeoJSON || !mapRef.current) return;
+    latestDataRef.current = { enrichedGeoJSON, mergedBoundaries, selectedRegion: resolvedRegion };
+  }, [enrichedGeoJSON, mergedBoundaries, resolvedRegion]);
+
+  useEffect(() => {
+    popupRef.current?.remove();
+    popupRef.current = null;
+    setHoverInfo(null);
+  }, [variableId, targetDate, snapshots?.latest_date, snapshots?.count]);
+
+  // Close basemap menu on outside click
+  useEffect(() => {
+    if (!basemapMenuOpen) return;
+    const handleClick = () => setBasemapMenuOpen(false);
+    const timer = setTimeout(() => document.addEventListener("click", handleClick), 0);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("click", handleClick);
+    };
+  }, [basemapMenuOpen]);
+
+  // Handle basemap change
+  useEffect(() => {
+    if (isInitialBasemap.current) {
+      isInitialBasemap.current = false;
+      return;
+    }
+    if (!mapRef.current || !mapReady) return;
     const map = mapRef.current;
-    const existingSource = map.getSource(SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
-    if (existingSource) {
-      existingSource.setData(enrichedGeoJSON as GeoJSONFeatureCollection);
+
+    if (activeBasemap.id === "imagery") {
+      map.setStyle({
+        version: 8,
+        sources: {
+          "imagery-tiles": {
+            type: "raster",
+            tiles: [activeBasemap.url],
+            tileSize: 256,
+            attribution: "Esri, Maxar, Earthstar Geographics",
+          },
+        },
+        layers: [{ id: "imagery-layer", type: "raster", source: "imagery-tiles" }],
+      });
+    } else if (activeBasemap.id === "topographic") {
+      map.setStyle({
+        version: 8,
+        sources: {
+          "topographic-tiles": {
+            type: "raster",
+            tiles: [activeBasemap.url],
+            tileSize: 256,
+            attribution: "© OpenTopoMap (CC-BY-SA)",
+          },
+        },
+        layers: [{ id: "topographic-layer", type: "raster", source: "topographic-tiles" }],
+      });
     } else {
+      map.setStyle(activeBasemap.url);
+    }
+  }, [activeBasemap]);
+
+  // Clean application of filters across any layer/state
+  const applyFilters = (map: maplibregl.Map, region: SelectedRegion | undefined) => {
+    // Determine the 'Context' filter — for thematic maps, we often want to see neighbors
+    // If a province is selected (explicitly or implicitly via a district), show all districts in that province.
+    let contextFilter: ExpressionSpecification | null = null;
+    
+    // Check props or resolved region for province context
+    const effectiveProvinceId = selectedProvinceId || 
+      (region?.level === "district" ? 
+        (data?.features.find(f => String(f.properties?.district_id) === region.code)?.properties?.province_id) 
+        : region?.level === "province" ? region.code : null);
+
+    if (effectiveProvinceId) {
+      contextFilter = ["==", ["get", "province_id"], String(effectiveProvinceId)];
+    }
+
+    // Fill layer uses context filter (show the whole area)
+    if (map.getLayer(FILL_LAYER_ID)) {
+      map.setFilter(FILL_LAYER_ID, contextFilter);
+    }
+
+    if (map.getLayer(PAK_BOUNDARY_LAYER)) {
+      map.setLayoutProperty(PAK_BOUNDARY_LAYER, "visibility", !effectiveProvinceId ? "visible" : "none");
+    }
+
+    const regionFilter = buildRegionFilter(region);
+    
+    if (map.getLayer(OUTLINE_LAYER_ID)) {
+      const showOutlines = region?.level === "district";
+      map.setLayoutProperty(OUTLINE_LAYER_ID, "visibility", showOutlines ? "visible" : "none");
+      if (showOutlines) {
+        map.setFilter(OUTLINE_LAYER_ID, regionFilter);
+        map.setPaintProperty(OUTLINE_LAYER_ID, "line-opacity", 0.8);
+        map.setPaintProperty(OUTLINE_LAYER_ID, "line-width", 2);
+      } else {
+        map.setPaintProperty(OUTLINE_LAYER_ID, "line-opacity", 0.3);
+        map.setPaintProperty(OUTLINE_LAYER_ID, "line-width", 0.6);
+      }
+    }
+
+    const noMatchBoundary: ExpressionSpecification = ["==", ["get", "province_id"], ""];
+    let selectionBorderFilter: ExpressionSpecification = noMatchBoundary;
+    let selectionBorderSource = PAK_BOUNDARY_SOURCE;
+    let selectionBorderLayerIds = [SELECTION_GLOW_ID, HIGHLIGHT_LAYER_ID];
+    
+    if (region?.level === "province") {
+      selectionBorderFilter = [
+        "all",
+        ["==", ["get", "boundary_type"], "province"],
+        ["==", ["get", "province_id"], region.code ?? ""],
+      ];
+    } else if (region?.level === "district") {
+      selectionBorderFilter = ["==", ["get", "district_id"], region.code ?? ""];
+      selectionBorderSource = SOURCE_ID;
+      selectionBorderLayerIds = [OUTLINE_LAYER_ID]; 
+    }
+
+    for (const layerId of selectionBorderLayerIds) {
+      if (map.getLayer(layerId)) map.setFilter(layerId, selectionBorderFilter);
+    }
+    
+    if (region?.level === "district") {
+      for (const layerId of [SELECTION_GLOW_ID, HIGHLIGHT_LAYER_ID]) {
+        if (map.getLayer(layerId)) map.setFilter(layerId, noMatchBoundary);
+      }
+    }
+  };
+
+  // Safe injector
+  const injectCustomLayers = (map: maplibregl.Map) => {
+    const { enrichedGeoJSON, mergedBoundaries, selectedRegion } = latestDataRef.current;
+    if (!enrichedGeoJSON || !mergedBoundaries) return;
+
+    if (!map.getSource(SOURCE_ID)) {
       map.addSource(SOURCE_ID, {
         type: "geojson",
         data: enrichedGeoJSON as GeoJSONFeatureCollection,
         promoteId: "district_id",
       });
+    }
+    if (!map.getSource(PAK_BOUNDARY_SOURCE)) {
+      map.addSource(PAK_BOUNDARY_SOURCE, {
+        type: "geojson",
+        data: mergedBoundaries as GeoJSONFeatureCollection,
+      });
+    }
+
+    if (!map.getLayer(PAK_BOUNDARY_LAYER)) {
+      map.addLayer({
+        id: PAK_BOUNDARY_LAYER,
+        type: "line",
+        source: PAK_BOUNDARY_SOURCE,
+        filter: ["==", ["get", "boundary_type"], "national"],
+        paint: { "line-color": "#000000", "line-width": 1.2, "line-opacity": 0.45 },
+      });
+    }
+
+    if (!map.getLayer(FILL_LAYER_ID)) {
       map.addLayer({
         id: FILL_LAYER_ID,
         type: "fill",
         source: SOURCE_ID,
         paint: {
-          "fill-color": buildFillExpression(selectedRegion),
+          "fill-color": ["get", "metric_color"] as ExpressionSpecification,
           "fill-opacity": 0.85,
         },
       });
+    }
+
+    if (!map.getLayer(OUTLINE_LAYER_ID)) {
       map.addLayer({
         id: OUTLINE_LAYER_ID,
         type: "line",
         source: SOURCE_ID,
-        paint: {
-          "line-color": "#0f172a",
-          "line-width": 0.8,
-          "line-opacity": 0.4,
-        },
+        paint: { "line-color": "#334155", "line-width": 0.6, "line-opacity": 0.3 },
+        layout: { visibility: "none" },
       });
+    }
+
+    if (!map.getLayer(CHART_HIGHLIGHT_LAYER_ID)) {
       map.addLayer({
-        id: HIGHLIGHT_LAYER_ID,
+        id: CHART_HIGHLIGHT_LAYER_ID,
         type: "line",
         source: SOURCE_ID,
         paint: {
-          "line-color": "#f6b756",
-          "line-width": 2.4,
+          "line-color": "#fbbf24",
+          "line-width": 3,
+          "line-offset": 1,
+          "line-opacity": ["case", ["==", ["get", "district_id"], highlightDistrictId || ""], 1, 0],
         },
-        filter: ["==", "district_id", ""],
       });
-
-      const bounds = new maplibregl.LngLatBounds();
-      enrichedGeoJSON.features.forEach((feature) =>
-        extendBounds(bounds, (feature.geometry as any)?.coordinates),
-      );
-      if (!bounds.isEmpty()) {
-        map.fitBounds(bounds, { padding: 20 });
-      }
     }
-  }, [enrichedGeoJSON, mapReady, selectedRegion?.code, choroplethStats]);
+
+    if (!map.getLayer(SELECTION_GLOW_ID)) {
+      map.addLayer({
+        id: SELECTION_GLOW_ID,
+        type: "line",
+        source: PAK_BOUNDARY_SOURCE,
+        paint: { "line-color": "#6366f1", "line-width": 5, "line-opacity": 0.18, "line-blur": 4 },
+        filter: ["==", "province_id", ""],
+      });
+    }
+
+    if (!map.getLayer(HIGHLIGHT_LAYER_ID)) {
+      map.addLayer({
+        id: HIGHLIGHT_LAYER_ID,
+        type: "line",
+        source: PAK_BOUNDARY_SOURCE,
+        paint: { "line-color": "#6366f1", "line-width": 1.6, "line-opacity": 0.6 },
+        filter: ["==", "province_id", ""],
+      });
+    }
+
+    applyFilters(map, selectedRegion);
+  };
 
   useEffect(() => {
-    if (!mapReady || !mapRef.current || !nationalBounds) return;
-    if (selectedRegion) return;
-    mapRef.current.fitBounds(nationalBounds, {
-      padding: { top: 90, right: 90, bottom: 90, left: 90 },
-      duration: 0,
-      maxZoom: 5.2,
+    if (mapRef.current || !mapContainer.current) return;
+    const map = new maplibregl.Map({
+      container: mapContainer.current,
+      style: activeBasemap.url,
+      center: [69.3, 30.6],
+      zoom: 5.2,
     });
-  }, [mapReady, nationalBounds, selectedRegion]);
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
+    map.on("load", () => {
+      setMapReady(true);
+      if (onMapReady) onMapReady(map);
+    });
+    
+    // The resilient watcher: Maplibre events for style transitions are notoriously unreliable.
+    // Instead, actively monitor and aggressively restore thematic layers if maplibre's engine dumps them during a basemap transition.
+    const watcher = setInterval(() => {
+      if (!map.isStyleLoaded()) return;
+      if (!map.getSource(SOURCE_ID) || !map.getLayer(FILL_LAYER_ID)) {
+        injectCustomLayers(map);
+      }
+    }, 200);
 
+    mapRef.current = map;
+
+    return () => {
+      clearInterval(watcher);
+      popupRef.current?.remove();
+      map.remove();
+      mapRef.current = null;
+    };
+  }, [setSelectedRegion, setActiveProvince]);
+
+
+
+  // Standard React effect to update data sources and styles when props change (only if style is loaded)
+  useEffect(() => {
+    if (!mapReady || !mapRef.current || !enrichedGeoJSON) return;
+    const map = mapRef.current;
+    if (!map.isStyleLoaded()) return;
+
+    const existingSource = map.getSource(SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+    if (existingSource) {
+      existingSource.setData(enrichedGeoJSON as GeoJSONFeatureCollection);
+      const boundsSource = map.getSource(PAK_BOUNDARY_SOURCE) as maplibregl.GeoJSONSource | undefined;
+      if (boundsSource) boundsSource.setData(mergedBoundaries as GeoJSONFeatureCollection);
+    } else {
+      injectCustomLayers(map);
+    }
+
+    if (map.getLayer(CHART_HIGHLIGHT_LAYER_ID)) {
+      map.setPaintProperty(CHART_HIGHLIGHT_LAYER_ID, "line-opacity", [
+        "case",
+        ["==", ["get", "district_id"], highlightDistrictId || ""],
+        1,
+        0,
+      ]);
+    }
+
+    applyFilters(map, resolvedRegion);
+  }, [enrichedGeoJSON, mapReady, resolvedRegion, choroplethStats, variableId, mergedBoundaries, highlightDistrictId]);
+
+  // Handle bounds shifting separately (Zoom-to-region logic)
   useEffect(() => {
     if (!mapReady || !mapRef.current) return;
     const map = mapRef.current;
-    const highlightLayerExists = Boolean(map.getLayer(HIGHLIGHT_LAYER_ID));
-    if (highlightLayerExists) {
-      if (selectedRegion?.level === "district") {
-        map.setFilter(HIGHLIGHT_LAYER_ID, [
-          "==",
-          "district_id",
-          selectedRegion.code ?? "",
-        ]);
-      } else if (selectedRegion?.level === "province") {
-        map.setFilter(HIGHLIGHT_LAYER_ID, [
-          "==",
-          "province_id",
-          selectedRegion.code ?? "",
-        ]);
-      } else {
-        map.setFilter(HIGHLIGHT_LAYER_ID, ["==", "district_id", ""]);
-      }
-    }
 
-    if (selectedFeature) {
-      const bounds = new maplibregl.LngLatBounds();
-      extendBounds(bounds, (selectedFeature.geometry as any)?.coordinates);
-      if (!bounds.isEmpty()) {
-        map.fitBounds(bounds, {
-          padding: 60,
-          duration: 700,
-          maxZoom: 8,
+    const performZoom = () => {
+      // If we have a specific region to zoom to
+      if (resolvedRegion && resolvedRegion.code) {
+        if (!enrichedGeoJSON) return;
+        
+        const bounds = new maplibregl.LngLatBounds();
+        const features = (enrichedGeoJSON as any).features;
+        let found = false;
+
+        features.forEach((f: any) => {
+          const props = f.properties || {};
+          const isMatch = (resolvedRegion.level === "district" && String(props.district_id) === String(resolvedRegion.code)) ||
+                          (resolvedRegion.level === "province" && String(props.province_id) === String(resolvedRegion.code));
+          
+          if (isMatch && f.geometry?.coordinates) {
+            extendBounds(bounds, f.geometry.coordinates);
+            found = true;
+          }
+        });
+        
+        if (found && !bounds.isEmpty()) {
+          map.fitBounds(bounds, { 
+            padding: resolvedRegion.level === "district" ? 80 : 40, 
+            duration: 1000,
+            maxZoom: resolvedRegion.level === "district" ? 9 : 7
+          });
+          return;
+        }
+      }
+
+      // Default: National fit if no specific region or region not found
+      if (nationalBounds) {
+        map.fitBounds(nationalBounds, {
+          padding: { top: 70, right: 70, bottom: 70, left: 70 },
+          duration: 1000,
+          maxZoom: 5.2,
         });
       }
-    }
+    };
 
-    if (map.getLayer(FILL_LAYER_ID)) {
-      map.setPaintProperty(
-        FILL_LAYER_ID,
-        "fill-color",
-        buildFillExpression(selectedRegion),
-      );
-      if (selectedRegion?.level === "district") {
-        map.setPaintProperty(FILL_LAYER_ID, "fill-opacity", [
-          "case",
-          ["==", ["get", "district_id"], selectedRegion.code ?? ""],
-          0.9,
-          0.15,
-        ]);
-      } else {
-        map.setPaintProperty(FILL_LAYER_ID, "fill-opacity", 0.85);
-      }
-    }
-
-    if (map.getLayer(OUTLINE_LAYER_ID)) {
-      map.setPaintProperty(
-        OUTLINE_LAYER_ID,
-        "line-opacity",
-        selectedRegion?.level === "province" ? 0 : 0.4,
-      );
-    }
-  }, [selectedFeature, selectedRegion, mapReady, choroplethStats]);
+    // Debounce or slightly delay to ensure sources/layers are settled if needed, 
+    // but usually mapReady covers it.
+    performZoom();
+  }, [mapReady, nationalBounds, resolvedRegion, enrichedGeoJSON]);
 
   useEffect(() => {
     if (!mapReady || !mapRef.current) return;
     const map = mapRef.current;
+
+    const clickHandler = (event: maplibregl.MapLayerMouseEvent) => {
+      const feature = event.features?.[0];
+      const districtId = feature?.properties?.district_id;
+      const dataId = feature?.properties?.data_id;
+      const provinceId = feature?.properties?.province_id
+        ? String(feature.properties.province_id)
+        : undefined;
+      const provinceName = feature?.properties?.province_name
+        ? String(feature.properties.province_name)
+        : undefined;
+      
+      // Only show popup if region is already selected from dropdown
+      if (districtId && selectedRegionRef.current) {
+        const props: any = feature?.properties ?? {};
+        const value =
+          typeof props.metric_value === "number"
+            ? props.metric_value
+            : typeof props.metric_value === "string"
+              ? Number(props.metric_value)
+              : undefined;
+        const label = props.metric_label as string | undefined;
+        const date = props.metric_date ? new Date(props.metric_date).toLocaleDateString() : "—";
+        
+        // Clear existing popup
+        if (popupRef.current) {
+          popupRef.current.remove();
+          popupRef.current = null;
+        }
+        
+        const popup = new maplibregl.Popup({ 
+          closeButton: false,
+          className: 'spatial-map-popup',
+          anchor: 'bottom'
+        });
+        const container = document.createElement("div");
+        container.className = "spatial-popup";
+        const name = variableNameRef.current;
+        const unit = variableUnitRef.current;
+
+        // Get demographics data for this district
+        const demographics = demographicsRef.current?.districts?.[String(districtId)];
+        const population = demographics?.population;
+        const areaSqkm = demographics?.area_sqkm;
+        const density = population && areaSqkm ? Math.round(population / areaSqkm) : null;
+
+        // Format population with commas
+        const formatPopulation = (num: number) => num.toLocaleString();
+        const formatArea = (num: number) => num.toLocaleString();
+
+        container.innerHTML = `
+          <div class="spatial-popup__header">
+            <div class="spatial-popup__title">${props.district_name ?? "District"}</div>
+            <div class="spatial-popup__subtitle">${provinceName ?? "Pakistan"}</div>
+          </div>
+          <div class="spatial-popup__content">
+            <div class="spatial-popup__metric">
+              <div class="spatial-popup__metric-label">${name ?? "Value"}</div>
+              <div class="spatial-popup__metric-value">
+                ${
+                  typeof value === "number"
+                    ? `<span class="spatial-popup__number">${value.toFixed(2)}</span>${unit ? `<span class="spatial-popup__unit">${unit}</span>` : ""}`
+                    : '<span class="spatial-popup__no-data">No data</span>'
+                }
+              </div>
+            </div>
+            <div class="spatial-popup__meta">
+              <div class="spatial-popup__meta-item">
+                <span class="spatial-popup__meta-label">Class</span>
+                <span class="spatial-popup__meta-value">${label ?? "—"}</span>
+              </div>
+              <div class="spatial-popup__meta-item">
+                <span class="spatial-popup__meta-label">Date</span>
+                <span class="spatial-popup__meta-value">${date}</span>
+              </div>
+            </div>
+            <div class="spatial-popup__divider"></div>
+            <div class="spatial-popup__stats">
+              <div class="spatial-popup__stat">
+                <div class="spatial-popup__stat-icon">👥</div>
+                <div class="spatial-popup__stat-content">
+                  <div class="spatial-popup__stat-label">Population</div>
+                  <div class="spatial-popup__stat-value">${population ? formatPopulation(population) : "—"}</div>
+                </div>
+              </div>
+              <div class="spatial-popup__stat">
+                <div class="spatial-popup__stat-icon">📏</div>
+                <div class="spatial-popup__stat-content">
+                  <div class="spatial-popup__stat-label">Area</div>
+                  <div class="spatial-popup__stat-value">${areaSqkm ? `${formatArea(areaSqkm)} km²` : "—"}</div>
+                </div>
+              </div>
+              <div class="spatial-popup__stat">
+                <div class="spatial-popup__stat-icon">📊</div>
+                <div class="spatial-popup__stat-content">
+                  <div class="spatial-popup__stat-label">Density</div>
+                  <div class="spatial-popup__stat-value">${density ? `${density}/km²` : "—"}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <button class="spatial-popup__action" type="button">
+            <span class="spatial-popup__action-icon">📈</span>
+            <span class="spatial-popup__action-text">View time-series</span>
+          </button>
+        `;
+        container
+          .querySelector(".spatial-popup__action")
+          ?.addEventListener("click", () => onOpenModalRef.current?.(String(districtId)));
+        popup.setLngLat(event.lngLat).setDOMContent(container).addTo(map);
+        popupRef.current = popup;
+      } else if (provinceId && selectedRegion?.level === "province") {
+        // Handle province click when province is selected
+        setActiveProvince(provinceId, provinceName);
+        setSelectedRegion({
+          level: "province",
+          code: provinceId,
+          name: provinceName ?? "Province",
+        });
+      }
+    };
+
+    // Remove existing listener and add new one
+    map.off("click", FILL_LAYER_ID, clickHandler as any);
+    map.on("click", FILL_LAYER_ID, clickHandler);
+
+    return () => {
+      map.off("click", FILL_LAYER_ID, clickHandler as any);
+    };
+  }, [mapReady, selectedRegion, setSelectedRegion, setActiveProvince]);
+
+  useEffect(() => {
+    if (!mapReady || !mapRef.current) return;
+    const map = mapRef.current;
+
     const handleMove = (event: maplibregl.MapLayerMouseEvent) => {
       const feature = event.features?.[0];
       if (!feature) {
@@ -528,20 +944,10 @@ export const SpatialModule = ({
         return;
       }
       const props: any = feature.properties ?? {};
-      const value =
-        typeof props.metric_value === "number"
-          ? props.metric_value
-          : typeof props.metric_value === "string"
-            ? Number(props.metric_value)
-            : undefined;
-      const label = props.metric_label as string | undefined;
       setHoverInfo({
         x: event.point.x,
         y: event.point.y,
         name: props.district_name ?? "District",
-        value,
-        date: props.metric_date ?? undefined,
-        label,
       });
     };
     const handleLeave = () => setHoverInfo(null);
@@ -594,7 +1000,18 @@ export const SpatialModule = ({
           {legendOpen ? "Hide legend" : "Show legend"}
         </button>
       </header>
-      ) : null}
+      ) : (
+        // Legend toggle button when header is hidden
+        <div className="absolute top-3 left-3 z-10">
+          <button
+            type="button"
+            className="flex h-8 items-center gap-1.5 rounded-lg border border-gray-300/60 bg-white/90 px-2.5 text-xs font-medium text-gray-700 shadow-sm backdrop-blur-sm transition-colors hover:bg-white dark:border-slate-700/60 dark:bg-slate-900/80 dark:text-slate-200 dark:hover:bg-slate-800"
+            onClick={() => setLegendOpen((value) => !value)}
+          >
+            <span>{legendOpen ? "Hide" : "Show"} Legend</span>
+          </button>
+        </div>
+      )}
       <div className="spatial-module__map" ref={mapContainer}>
         {loading && <p className="spatial-module__status">Loading map…</p>}
         {error && <p className="spatial-module__status">{error}</p>}
@@ -604,6 +1021,41 @@ export const SpatialModule = ({
         {snapshotsError && (
           <p className="spatial-module__status">{snapshotsError}</p>
         )}
+
+        {/* Basemap switcher */}
+        <div className="absolute top-3 right-3 z-10">
+          <button
+            type="button"
+            onClick={() => setBasemapMenuOpen((v) => !v)}
+            className="flex h-8 items-center rounded-lg border border-gray-300/60 bg-white/90 px-3 text-xs font-medium text-gray-700 shadow-sm backdrop-blur-sm transition-colors hover:bg-white dark:border-slate-700/60 dark:bg-slate-900/80 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            {activeBasemap.label}
+          </button>
+
+          {basemapMenuOpen && (
+            <div className="absolute right-0 mt-1.5 w-40 overflow-hidden rounded-lg border border-gray-200/70 bg-white/95 shadow-lg backdrop-blur-sm dark:border-slate-700/60 dark:bg-slate-900/95">
+              {BASEMAPS.map((bm) => (
+                <button
+                  key={bm.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveBasemap(bm);
+                    setBasemapMenuOpen(false);
+                  }}
+                  className={[
+                    "block w-full px-3 py-2 text-left text-xs font-medium transition-colors",
+                    bm.id === activeBasemap.id
+                      ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300"
+                      : "text-gray-700 hover:bg-gray-50 dark:text-slate-300 dark:hover:bg-slate-800/70",
+                  ].join(" ")}
+                >
+                  {bm.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
         {hoverInfo && (
           <div
             className="spatial-module__tooltip"
@@ -612,7 +1064,7 @@ export const SpatialModule = ({
             <p className="spatial-module__tooltip-title">{hoverInfo.name}</p>
           </div>
         )}
-        {legendOpen && choroplethStats && (
+        {legendOpen && !showDensityLayer && choroplethStats && (
           <MapLegend
             variable={variableId}
             min={choroplethStats.min}
@@ -620,8 +1072,46 @@ export const SpatialModule = ({
             districtCount={snapshots?.count ?? 0}
           />
         )}
+        {legendOpen && showDensityLayer && (
+          <div className="absolute bottom-6 left-6 z-10 w-72 overflow-hidden rounded-lg bg-white/95 shadow-lg dark:bg-slate-950/95 dark:border-slate-800">
+            <div className="px-4 py-3">
+              <span className="mb-3 block text-sm font-semibold text-gray-800 dark:text-slate-100">
+                POPULATION DENSITY (per km²)
+              </span>
+              <div className="space-y-1.5">
+                {[
+                  { color: "#f1f5f9", label: "Very Low (<50)" },
+                  { color: "#bfdbfe", label: "Low (50-150)" },
+                  { color: "#60a5fa", label: "Moderate (150-300)" },
+                  { color: "#3b82f6", label: "Medium (300-500)" },
+                  { color: "#2563eb", label: "High (500-1k)" },
+                  { color: "#1e3a8a", label: "Very High (1k-3k)" },
+                  { color: "#1e293b", label: "Extreme (>3k)" },
+                ].map((item) => (
+                  <div key={item.label} className="flex items-center text-xs text-gray-700 dark:text-slate-300">
+                    <div
+                      className="mr-2 h-3 w-4 flex-shrink-0 rounded"
+                      style={{ backgroundColor: item.color }}
+                    />
+                    <span>{item.label}</span>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-2 text-[10px] text-gray-500 dark:text-slate-400">
+                Source: Pakistan Census 2023
+              </p>
+            </div>
+          </div>
+        )}
       </div>
+      {/* Spatial Statistics Panel — outside the map canvas div */}
+      {resolvedRegion && (
+        <SpatialStatsPanel
+          selectedRegion={resolvedRegion}
+          climateData={snapshots?.snapshots || []}
+          onRegionChange={setSelectedRegion}
+        />
+      )}
     </section>
   );
 };
-

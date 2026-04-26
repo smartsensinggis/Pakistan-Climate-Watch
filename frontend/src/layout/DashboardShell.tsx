@@ -11,6 +11,7 @@ import {
   Map,
   Sun,
   TrendingUp,
+  Clock,
 } from "lucide-react";
 import { useTheme } from "../hooks/useTheme";
 
@@ -67,8 +68,8 @@ export const DashboardShell = ({
           {/* Center: brand */}
           <div className="justify-self-center">
           <div className="flex items-center gap-2">
-              <div className="w-7 h-7 bg-primary-600 rounded-lg flex items-center justify-center text-white text-xs font-semibold shadow-card">
-              PK
+              <div className="w-8 h-8 bg-gradient-to-br from-primary-600 to-sky-600 rounded-lg flex items-center justify-center text-white shadow-card">
+              <Clock className="w-4.5 h-4.5" />
               </div>
               <div className="leading-none">
                 <div className="text-[10px] font-semibold tracking-[0.18em] text-gray-500 dark:text-slate-400">
@@ -76,7 +77,7 @@ export const DashboardShell = ({
                 </div>
                 <div className="font-display text-[13px] font-extrabold tracking-[0.12em] text-gray-900 dark:text-slate-50">
                   <span className="bg-gradient-to-r from-primary-600 via-sky-500 to-primary-600 bg-clip-text text-transparent">
-                    CLIMATE DATA
+                    CLIMATE WATCH
                   </span>
                 </div>
               </div>

@@ -1,4 +1,4 @@
-﻿import { DashboardShell } from "../../layout/DashboardShell";
+import { DashboardShell } from "../../layout/DashboardShell";
 import { useEffect } from "react";
 import { MonitoringMatrix } from "../../components/dashboard/MonitoringMatrix";
 import { DataDrawer } from "../../components/dashboard/DataDrawer";
@@ -49,16 +49,14 @@ export const DashboardPage = () => {
   }, [setActiveProvince, setAlertsOnly, setSelectedRegion]);
 
   const workspace = (
-    <section className="workspace-grid workspace-grid--monitoring">
-      <div className="workspace-grid__canvas">
-        <MonitoringMatrix
-          detail={detail}
-          alertsOnly={alertsOnly}
-          series={series}
-          activeVariable={activeVariable}
-        />
-      </div>
-    </section>
+    <div className="max-w-7xl mx-auto">
+      <MonitoringMatrix
+        detail={detail}
+        alertsOnly={alertsOnly}
+        series={series}
+        activeVariable={activeVariable}
+      />
+    </div>
   );
 
   return (

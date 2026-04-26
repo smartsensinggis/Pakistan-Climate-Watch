@@ -22,7 +22,6 @@ type TableRow = {
   tempMax?: number;
   tempMin?: number;
   rainfall?: number;
-  precipAnomaly?: number;
   ndvi?: number;
   vci?: number;
   spi3?: number;
@@ -31,7 +30,7 @@ type TableRow = {
   spei6?: number;
 };
 
-type ProblemType = "drought" | "heat" | "dry" | "veg" | "cold";
+type ProblemType = "drought" | "heat" | "veg" | "cold";
 type ProblemStatus = "urgent" | "warning" | "normal";
 
 const severityRank: Record<ProblemStatus, number> = {
@@ -49,14 +48,6 @@ const droughtStatus = (spi3?: number): ProblemStatus => {
   if (spi3 === undefined) return "normal";
   if (spi3 <= -2.0) return "urgent";
   if (spi3 <= -1.0) return "warning";
-  return "normal";
-};
-
-const dryStatus = (precipAnomaly?: number): ProblemStatus => {
-  if (precipAnomaly === undefined) return "normal";
-  // precipitation_anomaly is %; negative = deficit
-  if (precipAnomaly <= -50) return "urgent";
-  if (precipAnomaly <= -30) return "warning";
   return "normal";
 };
 
@@ -91,20 +82,18 @@ const coldStatus = (tempMin?: number): ProblemStatus => {
 const statusForType = (type: ProblemType, row: TableRow): ProblemStatus => {
   if (type === "drought") return droughtStatus(row.spi3);
   if (type === "heat") return heatStatus(row.tempMax);
-  if (type === "dry") return dryStatus(row.precipAnomaly);
   if (type === "veg") return vegetationStatus(row.vci, row.ndvi);
   return coldStatus(row.tempMin);
 };
 
 const needsAttentionAny = (row: TableRow): boolean => {
-  const types: ProblemType[] = ["drought", "heat", "dry", "veg", "cold"];
+  const types: ProblemType[] = ["drought", "heat", "veg", "cold"];
   return types.some((t) => statusForType(t, row) !== "normal");
 };
 
 const labelForType = (type: ProblemType): string => {
   if (type === "drought") return "Drought";
   if (type === "heat") return "Heat";
-  if (type === "dry") return "Dry Conditions";
   if (type === "veg") return "Vegetation";
   return "Cold";
 };
@@ -112,7 +101,6 @@ const labelForType = (type: ProblemType): string => {
 const metricLabelForType = (type: ProblemType): string => {
   if (type === "drought") return "SPI-3";
   if (type === "heat") return "Temp Max (°C)";
-  if (type === "dry") return "Deficit (%)";
   if (type === "veg") return "VCI (%)";
   return "Temp Min (°C)";
 };
@@ -120,7 +108,6 @@ const metricLabelForType = (type: ProblemType): string => {
 const descriptionForType = (type: ProblemType): string => {
   if (type === "drought") return "SPI-3 ≤ -1.0 (watch), ≤ -2.0 (urgent)";
   if (type === "heat") return "Temp Max ≥ 38°C (warning), ≥ 40°C (urgent)";
-  if (type === "dry") return "Rainfall deficit (anomaly) ≤ -30% (warning), ≤ -50% (urgent)";
   if (type === "veg") return "VCI ≤ 35% (warning), ≤ 20% (urgent)";
   return "Temp Min ≤ 10°C (warning), ≤ 5°C (urgent)";
 };
@@ -182,7 +169,6 @@ export const MonitoringMatrix = ({
     temp_min: "°C",
     temp_max: "°C",
     precipitation: "mm",
-    precipitation_anomaly: "%",
     ndvi: "index",
     vci: "%",
     spi3: "index",
@@ -214,12 +200,6 @@ export const MonitoringMatrix = ({
       unit: "mm",
     },
     {
-      id: "precip-anomaly",
-      label: "Precipitation Anomaly",
-      value: snapshotMap.get("precipitation_anomaly"),
-      unit: "%",
-    },
-    {
       id: "vci",
       label: "Vegetation Condition (VCI)",
       value: snapshotMap.get("vci"),
@@ -247,7 +227,7 @@ export const MonitoringMatrix = ({
   const [allTableRows, setAllTableRows] = useState<TableRow[]>([]);
   const [tableLoading, setTableLoading] = useState(false);
   const [tableError, setTableError] = useState<string>();
-  const [activeType, setActiveType] = useState<ProblemType>("dry");
+  const [activeType, setActiveType] = useState<ProblemType>("drought");
   const [showAllDistricts, setShowAllDistricts] = useState(false);
   const [snapshotDateByVar, setSnapshotDateByVar] = useState<Record<string, string>>({});
 
@@ -275,7 +255,6 @@ export const MonitoringMatrix = ({
       "temp_max",
       "temp_min",
       "precipitation",
-      "precipitation_anomaly",
       "ndvi",
       "vci",
       "spi3",
@@ -315,7 +294,6 @@ export const MonitoringMatrix = ({
             tempMax: byVar.get("temp_max")?.get(districtId),
             tempMin: byVar.get("temp_min")?.get(districtId),
             rainfall: byVar.get("precipitation")?.get(districtId),
-            precipAnomaly: byVar.get("precipitation_anomaly")?.get(districtId),
             ndvi: byVar.get("ndvi")?.get(districtId),
             vci: byVar.get("vci")?.get(districtId),
             spi3: byVar.get("spi3")?.get(districtId),
@@ -344,13 +322,12 @@ export const MonitoringMatrix = ({
   }, [alertsOnly, explore.options?.districts, activeProvinceId, selectedRegion, provinceNameById]);
 
   if (selectedRegion?.level !== "district") {
-    const types: ProblemType[] = ["drought", "heat", "dry", "veg", "cold"];
+    const types: ProblemType[] = ["drought", "heat", "veg", "cold"];
 
     const countsByType = useMemo(() => {
       const out: Record<ProblemType, number> = {
         drought: 0,
         heat: 0,
-        dry: 0,
         veg: 0,
         cold: 0,
       };
@@ -383,11 +360,9 @@ export const MonitoringMatrix = ({
         ? "spi3"
         : activeType === "heat"
           ? "temp_max"
-          : activeType === "dry"
-            ? "precipitation_anomaly"
-            : activeType === "veg"
-              ? "vci"
-              : "temp_min";
+          : activeType === "veg"
+            ? "vci"
+            : "temp_min";
     const asOfDate = snapshotDateByVar[asOfVar] || snapshotDateByVar.spi3 || "";
 
     const typeAlerts = useMemo(() => {
@@ -398,7 +373,6 @@ export const MonitoringMatrix = ({
       const metric = (r: TableRow): number => {
         if (activeType === "drought") return r.spi3 ?? 0;
         if (activeType === "heat") return r.tempMax ?? 0;
-        if (activeType === "dry") return r.precipAnomaly ?? 0;
         if (activeType === "veg") return r.vci ?? (r.ndvi ?? 0);
         return r.tempMin ?? 0;
       };
@@ -406,7 +380,6 @@ export const MonitoringMatrix = ({
       const metricSort = (a: number, b: number) => {
         if (activeType === "drought") return a - b; // more negative first
         if (activeType === "heat") return b - a; // higher first
-        if (activeType === "dry") return a - b; // more negative first
         if (activeType === "veg") return a - b; // lower first
         return a - b; // colder first
       };
@@ -433,23 +406,22 @@ export const MonitoringMatrix = ({
     const metricValue = (row: TableRow): string => {
       if (activeType === "drought") return row.spi3 !== undefined ? row.spi3.toFixed(2) : "—";
       if (activeType === "heat") return row.tempMax !== undefined ? row.tempMax.toFixed(1) : "—";
-      if (activeType === "dry") return row.precipAnomaly !== undefined ? `${row.precipAnomaly.toFixed(0)}%` : "—";
       if (activeType === "veg") return row.vci !== undefined ? `${row.vci.toFixed(0)}%` : row.ndvi !== undefined ? row.ndvi.toFixed(2) : "—";
       return row.tempMin !== undefined ? row.tempMin.toFixed(1) : "—";
     };
 
     return (
       <section className="module-card">
-        <header className="flex items-start justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-slate-400">
+        <header className="flex items-start justify-between gap-4 mb-6">
+          <div className="flex-1">
+            <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-slate-400 mb-1">
               Climate monitoring dashboard
             </p>
-            <h3 className="mt-1 text-lg font-extrabold text-gray-900 dark:text-white">Active issues</h3>
+            <h3 className="text-2xl font-extrabold text-gray-900 dark:text-white">Active issues</h3>
           </div>
-          <div className="text-right">
-            <p className="text-xs font-semibold text-gray-700 dark:text-slate-200">Updated</p>
-            <p className="text-xs font-medium text-gray-500 dark:text-slate-400">{asOfDate || "—"}</p>
+          <div className="text-right flex-shrink-0">
+            <p className="text-xs font-semibold text-gray-700 dark:text-slate-200 mb-1">Updated</p>
+            <p className="text-sm font-medium text-gray-500 dark:text-slate-400">{asOfDate || "—"}</p>
           </div>
         </header>
 
@@ -477,21 +449,21 @@ export const MonitoringMatrix = ({
         ) : (
           <>
             <div className="mt-4 rounded-2xl border border-gray-200/70 bg-white/60 p-4 dark:border-slate-800/70 dark:bg-slate-950/30">
-              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-slate-400">
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-slate-400 mb-3">
                 Current status
               </p>
-              <div className="mt-2 grid gap-2 sm:grid-cols-3">
-                <div className="rounded-xl border border-gray-200/70 bg-white/60 p-3 dark:border-slate-800/70 dark:bg-slate-950/25">
-                  <p className="text-2xl font-extrabold tabular-nums text-gray-900 dark:text-white">{needsAttentionCount}</p>
-                  <p className="text-xs font-semibold text-gray-600 dark:text-slate-300">districts need attention</p>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="rounded-xl border border-gray-200/70 bg-white/60 p-4 dark:border-slate-800/70 dark:bg-slate-950/25">
+                  <p className="text-3xl font-extrabold tabular-nums text-gray-900 dark:text-white mb-2">{needsAttentionCount}</p>
+                  <p className="text-xs font-semibold text-gray-600 dark:text-slate-300 leading-tight">districts need<br />attention</p>
                 </div>
-                <div className="rounded-xl border border-gray-200/70 bg-white/60 p-3 dark:border-slate-800/70 dark:bg-slate-950/25">
-                  <p className="text-2xl font-extrabold tabular-nums text-gray-900 dark:text-white">{normalDistricts}</p>
-                  <p className="text-xs font-semibold text-gray-600 dark:text-slate-300">districts normal</p>
+                <div className="rounded-xl border border-gray-200/70 bg-white/60 p-4 dark:border-slate-800/70 dark:bg-slate-950/25">
+                  <p className="text-3xl font-extrabold tabular-nums text-gray-900 dark:text-white mb-2">{normalDistricts}</p>
+                  <p className="text-xs font-semibold text-gray-600 dark:text-slate-300 leading-tight">districts<br />normal</p>
                 </div>
-                <div className="rounded-xl border border-gray-200/70 bg-white/60 p-3 dark:border-slate-800/70 dark:bg-slate-950/25">
-                  <p className="text-2xl font-extrabold tabular-nums text-gray-900 dark:text-white">{totalDistricts}</p>
-                  <p className="text-xs font-semibold text-gray-600 dark:text-slate-300">total districts monitored</p>
+                <div className="rounded-xl border border-gray-200/70 bg-white/60 p-4 dark:border-slate-800/70 dark:bg-slate-950/25">
+                  <p className="text-3xl font-extrabold tabular-nums text-gray-900 dark:text-white mb-2">{totalDistricts}</p>
+                  <p className="text-xs font-semibold text-gray-600 dark:text-slate-300 leading-tight">total districts<br />monitored</p>
                 </div>
               </div>
             </div>

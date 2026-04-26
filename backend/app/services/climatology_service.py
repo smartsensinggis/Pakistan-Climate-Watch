@@ -1,30 +1,29 @@
 """Service for computing climatology (historical averages) and moving averages.
 
 Climatology baseline periods:
-- Temperature/Rainfall: 1991-2020 (WMO standard)
+- Temperature/Rainfall: 1980-2020 (stable long baseline)
 - Vegetation (NDVI/VCI): 2001-2020 (MODIS era)
 """
 
 from __future__ import annotations
 
 import logging
-from datetime import date
+from datetime import date, datetime
 from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
 
-from app.config import settings
-from app.data.duckdb_client import db_client
+from app.config import settings  # type: ignore[import-not-found]  # pylint: disable=import-error
+from app.data.duckdb_client import db_client  # type: ignore[import-not-found]  # pylint: disable=import-error
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)  # pylint: disable=invalid-name
 
-# Baseline periods by variable type
+# Baseline periods by variable type (temperature/rainfall: 1980-2020 for stable long baseline)
 BASELINE_PERIODS: Dict[str, Tuple[int, int]] = {
-    "temp_mean": (1991, 2020),
-    "temp_min": (1991, 2020),
-    "temp_max": (1991, 2020),
-    "precipitation": (1991, 2020),
-    "precipitation_anomaly": (1991, 2020),
+    "temp_mean": (1980, 2020),
+    "temp_min": (1980, 2020),
+    "temp_max": (1980, 2020),
+    "precipitation": (1980, 2020),
     "ndvi": (2001, 2020),
     "vci": (2001, 2020),
 }
@@ -61,7 +60,7 @@ CLIMATOLOGY_SOURCES: Dict[str, Dict[str, str]] = {
 
 def get_baseline_period(variable_id: str) -> Tuple[int, int]:
     """Get the baseline period for a variable."""
-    return BASELINE_PERIODS.get(variable_id, (1991, 2020))
+    return BASELINE_PERIODS.get(variable_id, (1980, 2020))
 
 
 def compute_climatology(
@@ -79,7 +78,7 @@ def compute_climatology(
     """
     source = CLIMATOLOGY_SOURCES.get(variable_id)
     if not source:
-        logger.warning(f"No climatology source defined for {variable_id}")
+        logger.warning("No climatology source defined for %s", variable_id)
         return None
 
     baseline_start, baseline_end = get_baseline_period(variable_id)
@@ -94,7 +93,7 @@ def compute_climatology(
     elif source_path.exists():
         parquet_source = source_path.as_posix()
     else:
-        logger.warning(f"Climatology source not found: {source_path}")
+        logger.warning("Climatology source not found: %s", source_path)
         return None
 
     # Determine period key format based on frequency
@@ -124,8 +123,8 @@ def compute_climatology(
 
     try:
         df = db_client.fetch_df(sql, str(district_id))
-    except Exception as exc:
-        logger.warning(f"Climatology query failed for {district_id}/{variable_id}: {exc}")
+    except Exception as exc:  # pylint: disable=broad-except
+        logger.warning("Climatology query failed for %s/%s: %s", district_id, variable_id, exc)
         return None
 
     if df.empty:
@@ -133,12 +132,13 @@ def compute_climatology(
 
     result = []
     for _, row in df.iterrows():
+        mean_val, std_val, min_val, max_val = row["mean"], row["std"], row["min_val"], row["max_val"]
         result.append({
             "period_key": row["period_key"],
-            "mean": float(row["mean"]) if pd.notna(row["mean"]) else None,
-            "std": float(row["std"]) if pd.notna(row["std"]) else None,
-            "min": float(row["min_val"]) if pd.notna(row["min_val"]) else None,
-            "max": float(row["max_val"]) if pd.notna(row["max_val"]) else None,
+            "mean": float(mean_val) if bool(pd.notna(mean_val)) else None,
+            "std": float(std_val) if bool(pd.notna(std_val)) else None,
+            "min": float(min_val) if bool(pd.notna(min_val)) else None,
+            "max": float(max_val) if bool(pd.notna(max_val)) else None,
         })
 
     return result
@@ -173,8 +173,11 @@ def compute_moving_average(
 
     result = []
     for _, row in df.iterrows():
+        date_val = row["date"]
+        if isinstance(date_val, (pd.Timestamp, datetime)):
+            date_val = date_val.date()
         result.append({
-            "date": row["date"].date() if hasattr(row["date"], "date") else row["date"],
+            "date": date_val,
             "value": float(row["ma"]),
         })
 

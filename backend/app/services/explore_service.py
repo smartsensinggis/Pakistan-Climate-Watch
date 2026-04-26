@@ -1,15 +1,15 @@
-﻿"""Services supporting explore endpoints."""
+"""Services supporting explore endpoints."""
 
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Dict, List, Optional, Tuple
+from typing import Optional, Tuple
 
-from app.constants.indices import CLIMATE_INDICES
-from app.constants.variables import CLIMATE_VARIABLES
-from app.config import settings
-from app.services.region_service import list_districts, list_provinces
-from app.services.timeseries_service import get_timeseries as load_timeseries
+from app.constants.indices import CLIMATE_INDICES  # type: ignore[import-not-found]  # pylint: disable=import-error
+from app.constants.variables import CLIMATE_VARIABLES  # type: ignore[import-not-found]  # pylint: disable=import-error
+from app.config import settings  # type: ignore[import-not-found]  # pylint: disable=import-error
+from app.services.region_service import list_districts, list_provinces  # type: ignore[import-not-found]  # pylint: disable=import-error
+from app.services.timeseries_service import get_timeseries as load_timeseries  # type: ignore[import-not-found]  # pylint: disable=import-error
 
 _OPTIONS_CACHE: Optional[Tuple[datetime, dict]] = None
 

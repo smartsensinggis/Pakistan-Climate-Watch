@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { format, subYears } from "date-fns";
 import {
+  Bar,
+  BarChart,
   CartesianGrid,
   Legend,
   Line,
@@ -12,6 +14,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { ChartXAxisTick } from "../../components/charts/ChartXAxisTick";
 import { DashboardShell } from "../../layout/DashboardShell";
 import { useExploreState } from "../../hooks/useExploreState";
 import { fetchTimeSeries } from "../../services/exploreApi";
@@ -22,6 +25,8 @@ import type {
   TimeSeriesPoint,
   VariableOption,
 } from "../../types/timeseries";
+import { BarChart3, Map as MapIcon } from "lucide-react";
+import { SpatialModule } from "../../components/dashboard/SpatialModule";
 import "./AnalyticsPage.css";
 
 type TabId =
@@ -65,12 +70,21 @@ const toNumber = (value: unknown) => {
 const computeStats = (points: TimeSeriesPoint[]) => {
   const values = points.map((p) => p.value).filter((v) => Number.isFinite(v));
   if (!values.length) return null;
+  
   const mean = values.reduce((acc, v) => acc + v, 0) / values.length;
   const min = Math.min(...values);
   const max = Math.max(...values);
-  const variance =
-    values.reduce((acc, v) => acc + Math.pow(v - mean, 2), 0) / values.length;
-  const std = Math.sqrt(variance);
+  
+  // Use sample variance (n-1) for unbiased estimator of population variance.
+  // Climate data are samples from an underlying stochastic process.
+  // Requires at least 2 values; for n=1, std is undefined.
+  let std = 0;
+  if (values.length >= 2) {
+    const variance =
+      values.reduce((acc, v) => acc + Math.pow(v - mean, 2), 0) / (values.length - 1);
+    std = Math.sqrt(variance);
+  }
+  
   return { mean, min, max, std };
 };
 
@@ -145,8 +159,20 @@ const formatTrend = (trend: number | null) => {
 const computePercentile = (values: number[], value: number) => {
   if (!values.length) return null;
   const sorted = [...values].sort((a, b) => a - b);
-  const count = sorted.filter((v) => v <= value).length;
-  return Math.round((count / sorted.length) * 100);
+  
+  // Count values strictly less than current value
+  const countBelow = sorted.filter((v) => v < value).length;
+  
+  // If current value is not in the dataset, use simple formula
+  // If current value equals some baseline values, use midpoint method
+  const countEqual = sorted.filter((v) => v === value).length;
+  
+  // Percentile = (countBelow + 0.5 * countEqual) / total * 100
+  // This handles ties correctly (values equal to current get 50% weight)
+  const percentile = ((countBelow + 0.5 * countEqual) / sorted.length) * 100;
+  
+  // Round to 1 decimal place for precision
+  return Math.round(percentile * 10) / 10;
 };
 
 const computeQuantile = (values: number[], quantile: number) => {
@@ -175,6 +201,11 @@ const severityDirection = (variableId: string) => {
   return "desc";
 };
 
+const shouldUseSumAggregation = (variableId: string) => {
+  const id = variableId.toLowerCase();
+  return id.includes("precip") || id.includes("rain");
+};
+
 const rankLabel = (variableId: string) => {
   const direction = severityDirection(variableId);
   return direction === "asc"
@@ -182,9 +213,47 @@ const rankLabel = (variableId: string) => {
     : "Ranked by intensity (highest values first).";
 };
 
+const TabBar = ({
+  items,
+  value,
+  onChange,
+}: {
+  items: { value: string; label: string; icon?: React.ComponentType<{ className?: string }> }[];
+  value: string;
+  onChange: (value: any) => void;
+}) => (
+  <div className="flex items-center gap-1 border-b border-gray-200/70 dark:border-slate-800/70 mb-4">
+    {items.map((item) => {
+      const active = item.value === value;
+      const Icon = item.icon;
+      return (
+        <button
+          key={item.value}
+          type="button"
+          onClick={() => onChange(item.value)}
+          className={[
+            "relative -mb-px flex items-center gap-2 px-3 py-2 text-xs font-semibold transition-colors",
+            active
+              ? "text-primary-600 dark:text-primary-400"
+              : "text-gray-500 hover:text-gray-900 dark:text-slate-400 dark:hover:text-white",
+          ].join(" ")}
+        >
+          {Icon && <Icon className="h-3.5 w-3.5" />}
+          {item.label}
+          {active ? (
+            <span className="absolute left-0 right-0 -bottom-px h-0.5 rounded-full bg-primary-600" />
+          ) : null}
+        </button>
+      );
+    })}
+  </div>
+);
+
 export const AnalyticsPage = () => {
   const explore = useExploreState();
   const [activeTab, setActiveTab] = useState<TabId>("timeseries");
+  const [viewMode, setViewMode] = useState<"graph" | "map">("graph");
+  const [mapDate, setMapDate] = useState<string>("");
   const [rangePreset, setRangePreset] = useState<RangePreset>("1y");
   const [variableId, setVariableId] = useState<string>("");
   const [compareVariableId, setCompareVariableId] = useState<string>("");
@@ -570,15 +639,33 @@ export const AnalyticsPage = () => {
       .then(([baselineData, currentData]) => {
         if (cancelled) return;
         setBaselineSeries(baselineData);
+        
+        // Handle missing data for current date
+        if (anomalyDate && (!currentData || currentData.length === 0)) {
+          setAnomalyError(
+            `No data available for ${anomalyDate}. ERA5-Land has ~5 day processing lag. Try clicking the "Latest" button for a date with available data.`
+          );
+          setAnomalyCurrentValue(null);
+          return;
+        }
+        
         const current = currentData?.[0]?.value;
-        setAnomalyCurrentValue(typeof current === "number" ? current : null);
+        if (typeof current !== "number" || !Number.isFinite(current)) {
+          setAnomalyError(
+            "Invalid or missing data for the selected date. Please choose a different date."
+          );
+          setAnomalyCurrentValue(null);
+          return;
+        }
+        
+        setAnomalyCurrentValue(current);
       })
       .catch((err: any) => {
         console.error(err);
         if (!cancelled) {
           setAnomalyError(
             err?.response?.status === 404
-              ? "No data for the selected baseline/current date."
+              ? "No data for the selected baseline/current date. ERA5-Land has ~5 day processing lag."
               : "Failed to load baseline data.",
           );
           setBaselineSeries([]);
@@ -707,6 +794,7 @@ export const AnalyticsPage = () => {
   };
 
   const snapshotLayer = useSnapshotLayer(rankingVariableId, rankingDate || undefined);
+  const timeseriesSnapshotLayer = useSnapshotLayer(variableId, mapDate || undefined);
 
   const rankedRows = useMemo(() => {
     const direction = severityDirection(rankingVariableId);
@@ -744,22 +832,83 @@ export const AnalyticsPage = () => {
     "";
 
   const correlationPoints = useMemo(() => {
-    const map = new Map<string, { a?: number; b?: number }>();
-    correlationSeries.a.forEach((point) => {
-      map.set(point.date, { a: point.value });
+    // Handle frequency mismatch: aggregate high-frequency to match low-frequency
+    const seriesA = correlationSeries.a;
+    const seriesB = correlationSeries.b;
+    
+    if (seriesA.length === 0 || seriesB.length === 0) return [];
+
+    // Determine which series has lower frequency (fewer points)
+    const isALowerFreq = seriesA.length < seriesB.length;
+    const lowFreqSeries = isALowerFreq ? seriesA : seriesB;
+    const highFreqSeries = isALowerFreq ? seriesB : seriesA;
+    const highFreqVarId = isALowerFreq ? correlationVarB : correlationVarA;
+
+    // If frequencies are similar (within 20% difference), use exact date matching
+    const freqRatio = Math.max(seriesA.length, seriesB.length) / Math.min(seriesA.length, seriesB.length);
+    if (freqRatio < 1.2) {
+      // Similar frequencies - use exact date matching
+      const map = new Map<string, { a?: number; b?: number }>();
+      seriesA.forEach((point) => {
+        map.set(point.date, { a: point.value });
+      });
+      seriesB.forEach((point) => {
+        const row = map.get(point.date) ?? {};
+        row.b = point.value;
+        map.set(point.date, row);
+      });
+      return Array.from(map.values())
+        .filter((row) => row.a !== undefined && row.b !== undefined)
+        .map((row) => ({
+          a: row.a as number,
+          b: row.b as number,
+        }));
+    }
+
+    // Different frequencies - aggregate high-frequency to match low-frequency
+    const useSum = shouldUseSumAggregation(highFreqVarId);
+    const result: { a: number; b: number }[] = [];
+
+    // Calculate average interval between low-frequency points (in days)
+    if (lowFreqSeries.length < 2) return [];
+    
+    const lowFreqDates = lowFreqSeries.map(p => new Date(p.date).getTime());
+    const intervals = [];
+    for (let i = 1; i < lowFreqDates.length; i++) {
+      intervals.push(lowFreqDates[i] - lowFreqDates[i - 1]);
+    }
+    const avgInterval = intervals.reduce((a, b) => a + b, 0) / intervals.length;
+    const windowDays = avgInterval / (1000 * 60 * 60 * 24) / 2; // Half the interval as window
+
+    // For each low-frequency point, aggregate high-frequency points within window
+    lowFreqSeries.forEach((lowFreqPoint) => {
+      const lowFreqDate = new Date(lowFreqPoint.date);
+      const windowStart = new Date(lowFreqDate.getTime() - windowDays * 24 * 60 * 60 * 1000);
+      const windowEnd = new Date(lowFreqDate.getTime() + windowDays * 24 * 60 * 60 * 1000);
+
+      // Find high-frequency points within window
+      const matchingPoints = highFreqSeries.filter((p) => {
+        const pDate = new Date(p.date);
+        return pDate >= windowStart && pDate <= windowEnd;
+      });
+
+      if (matchingPoints.length > 0) {
+        // Aggregate high-frequency points
+        const aggregatedValue = useSum
+          ? matchingPoints.reduce((sum, p) => sum + p.value, 0)
+          : matchingPoints.reduce((sum, p) => sum + p.value, 0) / matchingPoints.length;
+
+        // Store result in correct order (a, b)
+        if (isALowerFreq) {
+          result.push({ a: lowFreqPoint.value, b: aggregatedValue });
+        } else {
+          result.push({ a: aggregatedValue, b: lowFreqPoint.value });
+        }
+      }
     });
-    correlationSeries.b.forEach((point) => {
-      const row = map.get(point.date) ?? {};
-      row.b = point.value;
-      map.set(point.date, row);
-    });
-    return Array.from(map.values())
-      .filter((row) => row.a !== undefined && row.b !== undefined)
-      .map((row) => ({
-        a: row.a as number,
-        b: row.b as number,
-      }));
-  }, [correlationSeries]);
+
+    return result;
+  }, [correlationSeries, correlationVarA, correlationVarB]);
 
   const correlationValue = useMemo(() => {
     if (correlationPoints.length < 2) return null;
@@ -775,17 +924,7 @@ export const AnalyticsPage = () => {
     return numerator / denominator;
   }, [correlationPoints]);
 
-  /**
-   * Determine if a variable should be summed (totals) or averaged.
-   * Precipitation should show monthly totals, not daily averages.
-   * BUT precipitation_anomaly is already a percentage - don't sum it.
-   */
-  const shouldUseSumAggregation = (variableId: string): boolean => {
-    const id = variableId.toLowerCase();
-    // Anomaly is a percentage, should be averaged not summed
-    if (id.includes("anomaly")) return false;
-    return id.includes("precip") || id.includes("rain") || id === "precipitation";
-  };
+
 
   const seasonalMonthly = useMemo(() => {
     const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -960,17 +1099,28 @@ export const AnalyticsPage = () => {
     const percentile = computePercentile(values, anomalyPoint.value);
     const p25 = computeQuantile(values, 0.25);
     const p75 = computeQuantile(values, 0.75);
+    const minVal = Math.min(...values);
+    const maxVal = Math.max(...values);
+    
     let status = "Normal";
     let icon = "🟢";
     let interpretation = "Current value is within normal range.";
+    
+    // Check if value is outside historical range
+    const isOutsideRange = anomalyPoint.value < minVal || anomalyPoint.value > maxVal;
+    
     if (absZ >= 3) {
       status = "Extreme";
       icon = "⚫";
-      interpretation = "Extreme anomaly. Crisis-level conditions.";
+      interpretation = isOutsideRange
+        ? `Extreme anomaly. Current value (${anomalyPoint.value.toFixed(2)}) is ${anomalyPoint.value < minVal ? 'below' : 'above'} all historical observations. Verify data quality.`
+        : "Extreme anomaly. Crisis-level conditions.";
     } else if (absZ >= 2) {
       status = "Severe";
       icon = "🔴";
-      interpretation = "Significant anomaly. Immediate attention required.";
+      interpretation = isOutsideRange
+        ? `Severe anomaly. Current value is outside historical range (${minVal.toFixed(2)} to ${maxVal.toFixed(2)}). Verify data quality.`
+        : "Significant anomaly. Immediate attention required.";
     } else if (absZ >= 1) {
       status = "Moderate";
       icon = "🟡";
@@ -982,12 +1132,13 @@ export const AnalyticsPage = () => {
       status,
       icon,
       interpretation,
-      min: Math.min(...values),
-      max: Math.max(...values),
+      min: minVal,
+      max: maxVal,
       p25,
       p75,
+      isOutsideRange,
     };
-  }, [baselineSeries, anomalyStats, anomalyPoint, anomalyZ]);
+  }, [sameMonthBaselineSeries, anomalyStats, anomalyPoint, anomalyZ]);
 
   const anomalyMarkerLeft = useMemo(() => {
     if (!anomalySummary || !anomalyPoint) return 50;
@@ -1134,29 +1285,82 @@ export const AnalyticsPage = () => {
             </div>
 
             <div className="analytics-grid">
-              <div className="analytics-chart">
-                {singleLoading ? (
-                  <p className="analytics-muted">Loading time series…</p>
-                ) : singleError ? (
-                  <p className="analytics-muted">{singleError}</p>
-                ) : sortedSingleSeries.length === 0 ? (
-                  <p className="analytics-muted">No data available for this selection.</p>
-                ) : (
-                  <ResponsiveContainer width="100%" height={280}>
-                    <LineChart data={sortedSingleSeries}>
-                      <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.2} />
-                      <XAxis dataKey="date" tickFormatter={(d) => format(new Date(d), "MMM yy")} />
-                      <YAxis />
-                      <Tooltip
-                        labelFormatter={(label) => format(new Date(label as string), "MMM d, yyyy")}
-                        formatter={(value: any) => [
-                          `${Number(value).toFixed(2)} ${selectedVariable?.unit ?? ""}`.trim(),
-                          selectedVariable?.name ?? "Value",
-                        ]}
+              <div className="analytics-main-column">
+                <TabBar
+                  items={[
+                    { value: "graph", label: "Graphs", icon: BarChart3 },
+                    { value: "map", label: "Maps", icon: MapIcon },
+                  ]}
+                  value={viewMode}
+                  onChange={setViewMode}
+                />
+
+                {viewMode === "map" && (
+                  <>
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-900/50">
+
+
+                      <div className="flex items-center gap-3">
+                        <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Date</span>
+                        <input
+                          type="date"
+                          value={mapDate || timeseriesSnapshotLayer.data?.resolved_date || ""}
+                          onChange={(e) => setMapDate(e.target.value)}
+                          className="h-8 rounded-lg border-none bg-white px-2 text-xs font-semibold shadow-sm focus:ring-2 focus:ring-primary-500 dark:bg-slate-800 dark:text-white"
+                        />
+                        <button 
+                          onClick={() => setMapDate("")}
+                          className="text-[11px] font-bold text-primary-600 hover:text-primary-700 dark:text-primary-400"
+                        >
+                          Reset to Latest
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="analytics-map-container" style={{ height: "480px", borderRadius: "16px", overflow: "hidden", border: "1px solid #e2e8f0", position: "relative", boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.05)" }}>
+                      <SpatialModule
+                        variableId={variableId}
+                        variableName={selectedVariable?.name ?? ""}
+                        variableUnit={selectedVariable?.unit}
+                        targetDate={timeseriesSnapshotLayer.data?.resolved_date ?? timeseriesSnapshotLayer.data?.latest_date}
+                        snapshots={timeseriesSnapshotLayer.data}
+                        snapshotsLoading={timeseriesSnapshotLayer.loading}
+                        snapshotsError={timeseriesSnapshotLayer.error}
+                        fullBleed={true}
+                        selectedProvinceId={provinceId}
+                        selectedDistrictId={districtId}
+                        highlightDistrictId={districtId}
                       />
-                      <Line type="monotone" dataKey="value" stroke="#6366f1" strokeWidth={2} dot={false} />
-                    </LineChart>
-                  </ResponsiveContainer>
+                    </div>
+                  </>
+                )}
+
+                {viewMode === "graph" && (
+                  <div className="analytics-chart">
+                    {singleLoading ? (
+                      <p className="analytics-muted">Loading time series…</p>
+                    ) : singleError ? (
+                      <p className="analytics-muted">{singleError}</p>
+                    ) : sortedSingleSeries.length === 0 ? (
+                      <p className="analytics-muted">No data available for this selection.</p>
+                    ) : (
+                      <ResponsiveContainer width="100%" height={400}>
+                        <LineChart data={sortedSingleSeries} margin={{ bottom: 52 }}>
+                          <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.2} />
+                          <XAxis dataKey="date" tick={<ChartXAxisTick mode="monthYear" />} interval="preserveStartEnd" tickMargin={4} />
+                          <YAxis />
+                          <Tooltip
+                            labelFormatter={(label) => format(new Date(label as string), "MMM d, yyyy")}
+                            formatter={(value: any) => [
+                              `${Number(value).toFixed(2)} ${selectedVariable?.unit ?? ""}`.trim(),
+                              selectedVariable?.name ?? "Value",
+                            ]}
+                          />
+                          <Line type="monotone" dataKey="value" stroke="#6366f1" strokeWidth={2} dot={false} />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -1273,9 +1477,9 @@ export const AnalyticsPage = () => {
               <>
                 <div className="analytics-chart">
                   <ResponsiveContainer width="100%" height={280}>
-                    <LineChart data={compareChartData}>
+                    <LineChart data={compareChartData} margin={{ bottom: 52 }}>
                       <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.2} />
-                      <XAxis dataKey="date" tickFormatter={(d) => format(new Date(d), "MMM yy")} />
+                      <XAxis dataKey="date" tick={<ChartXAxisTick mode="monthYear" />} interval="preserveStartEnd" tickMargin={4} />
                       <YAxis />
                       <Tooltip
                         labelFormatter={(label) => format(new Date(label as string), "MMM d, yyyy")}
@@ -1590,11 +1794,35 @@ export const AnalyticsPage = () => {
                 </div>
                 <div className="dashboard-filters__group">
                   <span className="dashboard-filters__label">Current date</span>
-                  <input
-                    type="date"
-                    value={anomalyDate}
-                    onChange={(event) => setAnomalyDate(event.target.value)}
-                  />
+                  <div style={{ display: 'flex', gap: '0.5rem' }}>
+                    <input
+                      type="date"
+                      value={anomalyDate}
+                      onChange={(event) => setAnomalyDate(event.target.value)}
+                      style={{ flex: 1 }}
+                    />
+                    <button
+                      type="button"
+                      className="chip"
+                      onClick={() => {
+                        // Use latest available date (5 days ago to account for ERA5-Land lag)
+                        const d = new Date();
+                        d.setDate(d.getDate() - 5);
+                        setAnomalyDate(d.toISOString().split('T')[0]);
+                      }}
+                      title="Use latest available date (accounts for ERA5-Land ~5 day lag)"
+                      style={{ whiteSpace: 'nowrap', fontSize: '0.75rem' }}
+                    >
+                      Latest
+                    </button>
+                  </div>
+                  <p className="text-xs" style={{ marginTop: '0.25rem', color: '#3b82f6', fontWeight: 500 }}>
+                    ℹ️ ERA5-Land data has ~5 day processing lag. Latest available: {(() => {
+                      const d = new Date();
+                      d.setDate(d.getDate() - 5);
+                      return format(d, 'MMM d, yyyy');
+                    })()}
+                  </p>
                 </div>
                 <div className="dashboard-filters__group">
                   <button
@@ -1609,96 +1837,176 @@ export const AnalyticsPage = () => {
 
               <div className="analytics-grid">
                 <div className="analytics-chart">
-                  <h4>Current vs historical normal</h4>
+                  <h4>Distribution Analysis</h4>
                   {anomalyLoading ? (
                     <p className="analytics-muted">Loading baseline…</p>
                   ) : anomalyError ? (
                     <p className="analytics-muted">{anomalyError}</p>
-                  ) : anomalySummary && anomalyStats && anomalyPoint ? (
-                    <div className="anomaly-box">
-                      <div className="anomaly-box__range">
-                        <span>{anomalySummary.min.toFixed(1)}</span>
-                        <span>{anomalySummary.max.toFixed(1)}</span>
-                      </div>
-                      <div className="anomaly-box__bar">
-                        <div className="anomaly-box__band" />
-                        <div
-                          className="anomaly-box__marker"
-                          style={{ left: `${anomalyMarkerLeft}%` }}
+                  ) : anomalySummary && anomalyStats && anomalyPoint && sameMonthBaselineSeries.length > 0 ? (
+                    <>
+                      <ResponsiveContainer width="100%" height={300}>
+                        <BarChart
+                          data={(() => {
+                            const values = sameMonthBaselineSeries.map(p => p.value).filter(v => Number.isFinite(v));
+                            const min = anomalySummary.min;
+                            const max = anomalySummary.max;
+                            const range = max - min;
+                            const binCount = Math.min(20, Math.ceil(Math.sqrt(values.length)));
+                            const binWidth = range / binCount;
+                            
+                            const bins: Array<{ range: string; rangeLabel: string; binMin: number; binMax: number; count: number; isCurrentBin: boolean }> = [];
+                            for (let i = 0; i < binCount; i++) {
+                              const binMin = min + i * binWidth;
+                              const binMax = binMin + binWidth;
+                              const count = values.filter(v => v >= binMin && (i === binCount - 1 ? v <= binMax : v < binMax)).length;
+                              const isCurrentBin = anomalyPoint.value >= binMin && (i === binCount - 1 ? anomalyPoint.value <= binMax : anomalyPoint.value < binMax);
+                              bins.push({
+                                range: `${binMin.toFixed(1)}`,
+                                rangeLabel: `${binMin.toFixed(1)}-${binMax.toFixed(1)}`,
+                                binMin,
+                                binMax,
+                                count,
+                                isCurrentBin
+                              });
+                            }
+                            return bins;
+                          })()}
+                          margin={{ top: 10, right: 10, left: 0, bottom: 20 }}
                         >
-                          ★ {anomalyPoint.value.toFixed(2)}
-                        </div>
+                          <CartesianGrid strokeDasharray="3 3" opacity={0.1} />
+                          <XAxis 
+                            dataKey="range" 
+                            tick={{ fontSize: 11 }}
+                            angle={-45}
+                            textAnchor="end"
+                            height={60}
+                            label={{ value: selectedTemporalVariable?.unit ? `Value (${selectedTemporalVariable.unit})` : 'Value', position: 'bottom', offset: 0 }}
+                          />
+                          <YAxis 
+                            tick={{ fontSize: 11 }}
+                            label={{ value: 'Frequency', angle: -90, position: 'insideLeft' }}
+                          />
+                          <Tooltip 
+                            content={({ active, payload }) => {
+                              if (!active || !payload?.length) return null;
+                              const data = payload[0].payload;
+                              return (
+                                <div className="analytics-tooltip">
+                                  <p style={{ fontWeight: 600 }}>
+                                    Range: {data.rangeLabel || data.range}{selectedTemporalVariable?.unit ?? ""}
+                                  </p>
+                                  <p>Count: {data.count} observations</p>
+                                  {data.isCurrentBin && (
+                                    <>
+                                      <div style={{ borderTop: '1px solid #ddd', marginTop: '0.5rem', paddingTop: '0.5rem' }}>
+                                        <p style={{ color: '#ef4444', fontWeight: 700, fontSize: '1.1rem' }}>
+                                          ★ CURRENT VALUE
+                                        </p>
+                                        <p style={{ fontWeight: 600, fontSize: '1.2rem' }}>
+                                          {anomalyPoint.value.toFixed(1)}{selectedTemporalVariable?.unit ?? ""}
+                                        </p>
+                                        <p style={{ fontSize: '0.85rem', opacity: 0.8 }}>
+                                          Falls in this bin
+                                        </p>
+                                      </div>
+                                    </>
+                                  )}
+                                </div>
+                              );
+                            }}
+                          />
+                          <Bar 
+                            dataKey="count" 
+                            fill="#3b82f6"
+                            opacity={0.7}
+                            shape={(props: any) => {
+                              const { fill, x, y, width, height, payload } = props;
+                              return (
+                                <rect
+                                  x={x}
+                                  y={y}
+                                  width={width}
+                                  height={height}
+                                  fill={payload.isCurrentBin ? '#ef4444' : fill}
+                                  opacity={payload.isCurrentBin ? 0.9 : 0.6}
+                                />
+                              );
+                            }}
+                          />
+                        </BarChart>
+                      </ResponsiveContainer>
+                      <div style={{ marginTop: '0.75rem', padding: '0.75rem', backgroundColor: 'rgba(239, 68, 68, 0.1)', borderRadius: '6px', textAlign: 'center' }}>
+                        <p style={{ fontWeight: 600, color: '#ef4444', marginBottom: '0.25rem' }}>
+                          ★ Current Value: {anomalyPoint.value.toFixed(1)}{selectedTemporalVariable?.unit ?? ""}
+                        </p>
+                        <p className="text-xs" style={{ opacity: 0.8 }}>
+                          Red bar shows which bin contains this value in the historical distribution
+                        </p>
                       </div>
-                      <div className="anomaly-box__range">
-                        <span>{anomalySummary.p25?.toFixed(1) ?? "—"}</span>
-                        <span>{anomalyStats.mean.toFixed(1)}</span>
-                        <span>{anomalySummary.p75?.toFixed(1) ?? "—"}</span>
-                      </div>
-                    </div>
+                    </>
                   ) : (
                     <p className="analytics-muted">Select a baseline and date.</p>
                   )}
                 </div>
 
                 <div className="analytics-stats temporal-summary-card">
-                  <h4>Summary</h4>
+                  <h4>Anomaly Summary</h4>
                   {anomalyDate && (
                     <p className="text-xs text-emerald-600 dark:text-emerald-400 mb-2">
-                      ✓ Comparing to {format(new Date(anomalyDate), "MMMM")} data from {baselineStartYear}-{baselineEndYear} ({sameMonthBaselineSeries.length} observations)
+                      ✓ Comparing {format(new Date(anomalyDate), "MMMM d, yyyy")} to historical {format(new Date(anomalyDate), "MMMM")} values ({baselineStartYear}-{baselineEndYear})
                     </p>
                   )}
-                  <div className="analytics-stats__grid">
-                    <div>
-                      <span>Baseline mean ({anomalyDate ? format(new Date(anomalyDate), "MMM") : "all"})</span>
-                      <strong>{anomalyStats ? anomalyStats.mean.toFixed(2) : "—"}</strong>
-                    </div>
-                    <div>
-                      <span>Baseline std dev</span>
-                      <strong>{anomalyStats ? anomalyStats.std.toFixed(2) : "—"}</strong>
-                    </div>
-                    <div>
-                      <span>Baseline range ({anomalyDate ? format(new Date(anomalyDate), "MMM") : "all"})</span>
-                      <strong>
-                        {anomalySummary
-                          ? `${anomalySummary.min.toFixed(2)} to ${anomalySummary.max.toFixed(2)}`
-                          : "—"}
+                  
+                  {/* Simple 3-row display */}
+                  <div style={{ display: 'grid', gap: '1rem', marginBottom: '1.5rem' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.75rem', backgroundColor: 'rgba(59, 130, 246, 0.1)', borderRadius: '6px' }}>
+                      <span style={{ fontWeight: 500 }}>Normal ({anomalyDate ? format(new Date(anomalyDate), "MMM") : "baseline"} average)</span>
+                      <strong style={{ fontSize: '1.1rem' }}>
+                        {anomalyStats ? `${anomalyStats.mean.toFixed(1)} ${selectedTemporalVariable?.unit ?? ""}` : "—"}
                       </strong>
                     </div>
-                    <div>
-                      <span>Current value</span>
-                      <strong>{anomalyPoint ? anomalyPoint.value.toFixed(2) : "—"}</strong>
+                    
+                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.75rem', backgroundColor: 'rgba(239, 68, 68, 0.1)', borderRadius: '6px' }}>
+                      <span style={{ fontWeight: 500 }}>Current value ({anomalyDate ? format(new Date(anomalyDate), "MMM d, yyyy") : ""})</span>
+                      <strong style={{ fontSize: '1.1rem', color: anomalyZ && Math.abs(anomalyZ) >= 2 ? '#ef4444' : 'inherit' }}>
+                        {anomalyPoint ? `${anomalyPoint.value.toFixed(1)} ${selectedTemporalVariable?.unit ?? ""}` : "—"}
+                      </strong>
                     </div>
-                    <div>
-                      <span>Z-score</span>
-                      <strong>{anomalyZ !== null ? anomalyZ.toFixed(2) : "—"}</strong>
-                    </div>
-                    <div>
-                      <span>Percentile</span>
-                      <strong>{anomalySummary?.percentile ?? "—"}</strong>
+                    
+                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.75rem', backgroundColor: 'rgba(16, 185, 129, 0.1)', borderRadius: '6px' }}>
+                      <span style={{ fontWeight: 500 }}>Difference</span>
+                      <strong style={{ 
+                        fontSize: '1.25rem', 
+                        color: anomalySummary?.deviation && anomalySummary.deviation > 0 ? '#ef4444' : 
+                               anomalySummary?.deviation && anomalySummary.deviation < 0 ? '#3b82f6' : 'inherit'
+                      }}>
+                        {anomalySummary ? 
+                          `${anomalySummary.deviation >= 0 ? '+' : ''}${anomalySummary.deviation.toFixed(1)} ${selectedTemporalVariable?.unit ?? ""}` 
+                          : "—"}
+                        {anomalySummary && anomalySummary.deviation !== 0 && (
+                          <span style={{ fontSize: '0.9rem', marginLeft: '0.5rem' }}>
+                            ({anomalySummary.deviation > 0 ? 'warmer' : 'cooler'})
+                          </span>
+                        )}
+                      </strong>
                     </div>
                   </div>
-                  <div className="temporal-change">
-                    <h4>Severity scale</h4>
-                    <ul>
-                      <li>🟢 Normal: |z| &lt; 1.0</li>
-                      <li>🟡 Moderate: 1.0–2.0</li>
-                      <li>🔴 Severe: 2.0–3.0</li>
-                      <li>⚫ Extreme: &gt; 3.0</li>
-                    </ul>
-                  </div>
-                  <div className="anomaly-interpretation">
-                    <h4>Interpretation</h4>
-                    {anomalySummary ? (
-                      <>
-                        <p>
-                          Status: {anomalySummary.icon} {anomalySummary.status}
-                        </p>
-                        <p>{anomalySummary.interpretation}</p>
-                      </>
-                    ) : (
-                      <p className="analytics-muted">Run the calculation to see status.</p>
-                    )}
-                  </div>
+
+                  {/* Status Only */}
+                  {anomalySummary && (
+                    <div style={{ padding: '1.5rem', backgroundColor: 'rgba(0,0,0,0.03)', borderRadius: '8px', marginBottom: '1rem', textAlign: 'center' }}>
+                      <p style={{ fontSize: '0.875rem', opacity: 0.7, marginBottom: '0.5rem' }}>Status</p>
+                      <p style={{ 
+                        fontSize: '1.5rem', 
+                        fontWeight: 700,
+                        color: anomalySummary.status === 'Extreme' ? '#000' :
+                               anomalySummary.status === 'Severe' ? '#ef4444' :
+                               anomalySummary.status === 'Moderate' ? '#f59e0b' : '#10b981'
+                      }}>
+                        {anomalySummary.icon} {anomalySummary.status}
+                      </p>
+                    </div>
+                  )}
                 </div>
               </div>
             </section>
@@ -1857,61 +2165,108 @@ export const AnalyticsPage = () => {
             ) : (
               <>
                 <div className="analytics-chart">
-                  <ResponsiveContainer width="100%" height={280}>
-                    <ScatterChart margin={{ top: 20, right: 20, bottom: 20, left: 20 }}>
-                      <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.2} />
+                  <ResponsiveContainer width="100%" height={400}>
+                    <ScatterChart margin={{ top: 20, right: 30, bottom: 60, left: 60 }}>
+                      <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.3} />
                       <XAxis
                         type="number"
                         dataKey="a"
                         name={selectedCorrelationA?.name ?? "Variable A"}
-                        unit={selectedCorrelationA?.unit ? ` ${selectedCorrelationA.unit}` : ""}
+                        label={{ 
+                          value: `${selectedCorrelationA?.name ?? "Variable A"}${selectedCorrelationA?.unit ? ` (${selectedCorrelationA.unit})` : ""}`, 
+                          position: 'bottom',
+                          offset: 40,
+                          style: { fontSize: 14, fontWeight: 500 }
+                        }}
+                        tick={{ fontSize: 12 }}
                       />
                       <YAxis
                         type="number"
                         dataKey="b"
                         name={selectedCorrelationB?.name ?? "Variable B"}
-                        unit={selectedCorrelationB?.unit ? ` ${selectedCorrelationB.unit}` : ""}
+                        label={{ 
+                          value: `${selectedCorrelationB?.name ?? "Variable B"}${selectedCorrelationB?.unit ? ` (${selectedCorrelationB.unit})` : ""}`, 
+                          angle: -90, 
+                          position: 'left',
+                          offset: 40,
+                          style: { fontSize: 14, fontWeight: 500 }
+                        }}
+                        tick={{ fontSize: 12 }}
                       />
                       <Tooltip
                         cursor={{ strokeDasharray: "3 3" }}
-                        formatter={(value: number) => value.toFixed(2)}
+                        content={({ active, payload }) => {
+                          if (!active || !payload?.length) return null;
+                          const point = payload[0].payload;
+                          return (
+                            <div className="analytics-tooltip">
+                              <p style={{ fontWeight: 600, marginBottom: '0.5rem' }}>Data Point</p>
+                              <p>{selectedCorrelationA?.name ?? "Variable A"}: <strong>{point.a.toFixed(2)}</strong></p>
+                              <p>{selectedCorrelationB?.name ?? "Variable B"}: <strong>{point.b.toFixed(2)}</strong></p>
+                            </div>
+                          );
+                        }}
                       />
+                      {/* Scatter points with larger size */}
                       <Scatter
-                        name="Correlation"
+                        name="Data"
                         data={correlationPoints}
-                        fill="#38d7c1"
+                        fill="#3b82f6"
+                        shape="circle"
+                        r={6}
+                        opacity={0.7}
                       />
                     </ScatterChart>
                   </ResponsiveContainer>
                 </div>
-                <p className="analytics-muted">
-                  Correlation (Pearson r):{" "}
-                  <strong className={
-                    correlationValue !== null
-                      ? Math.abs(correlationValue) > 0.7
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : Math.abs(correlationValue) > 0.4
-                          ? "text-amber-600 dark:text-amber-400"
-                          : "text-gray-600 dark:text-gray-400"
-                      : ""
-                  }>
-                    {correlationValue !== null ? correlationValue.toFixed(2) : "—"}
-                  </strong>
-                  {correlationValue !== null && (
-                    <span className="ml-2">
-                      ({Math.abs(correlationValue) > 0.7
-                        ? "Strong"
-                        : Math.abs(correlationValue) > 0.4
-                          ? "Moderate"
-                          : "Weak"}{" "}
-                      {correlationValue >= 0 ? "positive" : "negative"})
-                    </span>
-                  )}
-                </p>
-                <p className="analytics-muted">
-                  X-axis: {selectedCorrelationA?.name ?? correlationVarA} • Y-axis:{" "}
-                  {selectedCorrelationB?.name ?? correlationVarB} • {correlationPoints.length} data points
-                </p>
+                <div style={{ padding: '1rem', backgroundColor: 'rgba(0,0,0,0.03)', borderRadius: '8px', marginTop: '1rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div>
+                      <p style={{ fontSize: '0.875rem', opacity: 0.7, marginBottom: '0.25rem' }}>Correlation Coefficient</p>
+                      <p style={{ fontSize: '1.5rem', fontWeight: 700 }}>
+                        <strong style={{
+                          color: correlationValue !== null
+                            ? Math.abs(correlationValue) > 0.7
+                              ? '#10b981'
+                              : Math.abs(correlationValue) > 0.4
+                                ? '#f59e0b'
+                                : '#6b7280'
+                            : 'inherit'
+                        }}>
+                          r = {correlationValue !== null ? correlationValue.toFixed(3) : "—"}
+                        </strong>
+                      </p>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <p style={{ fontSize: '0.875rem', opacity: 0.7, marginBottom: '0.25rem' }}>Strength</p>
+                      <p style={{ fontSize: '1.25rem', fontWeight: 600 }}>
+                        {correlationValue !== null && (
+                          <>
+                            {Math.abs(correlationValue) > 0.7
+                              ? "🟢 Strong"
+                              : Math.abs(correlationValue) > 0.4
+                                ? "🟡 Moderate"
+                                : "⚪ Weak"}{" "}
+                            {correlationValue >= 0 ? "↗️" : "↘️"}
+                          </>
+                        )}
+                      </p>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <p style={{ fontSize: '0.875rem', opacity: 0.7, marginBottom: '0.25rem' }}>Data Points</p>
+                      <p style={{ fontSize: '1.25rem', fontWeight: 600 }}>
+                        {correlationPoints.length}
+                      </p>
+                    </div>
+                  </div>
+                  <p className="text-xs" style={{ marginTop: '0.75rem', opacity: 0.8 }}>
+                    {correlationValue !== null && (
+                      correlationValue >= 0 
+                        ? `Positive relationship: When ${selectedCorrelationA?.name ?? "Variable A"} increases, ${selectedCorrelationB?.name ?? "Variable B"} tends to increase.`
+                        : `Negative relationship: When ${selectedCorrelationA?.name ?? "Variable A"} increases, ${selectedCorrelationB?.name ?? "Variable B"} tends to decrease.`
+                    )}
+                  </p>
+                </div>
               </>
             )}
           </section>

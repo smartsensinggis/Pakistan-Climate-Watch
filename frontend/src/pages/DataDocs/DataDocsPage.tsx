@@ -1,4 +1,4 @@
-﻿import { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { DashboardShell } from "../../layout/DashboardShell";
 import { useExploreState } from "../../hooks/useExploreState";
 import { useDataFreshness } from "../../hooks/useDataFreshness";
@@ -51,11 +51,9 @@ const DATASET_CARDS = [
     sampleVariableId: "precipitation",
     variables: [
       "precipitation – daily rainfall (mm)",
-      "precipitation_anomaly – deviation from long-term mean",
     ],
     processing: [
       "District totals via zonal sum",
-      "Anomaly based on historical baseline",
     ],
     citation: "Funk et al. (2015). CHIRPS dataset.",
   },

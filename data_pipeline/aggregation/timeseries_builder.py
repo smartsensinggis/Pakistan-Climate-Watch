@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
@@ -64,7 +64,29 @@ def load_monthly_precip(paths: Paths) -> pd.DataFrame:
 
 
 def load_monthly_temperature(paths: Paths) -> pd.DataFrame:
-    """Monthly temperature means per district (°C)."""
+    """
+    Monthly temperature aggregates per district (°C).
+    
+    Returns DataFrame with columns:
+        - temp_mean: Average of daily mean temperatures (monthly mean)
+        - temp_min: Average of daily minimum temperatures (mean diurnal minimum)
+        - temp_max: Average of daily maximum temperatures (mean diurnal maximum)
+    
+    Important Notes:
+        temp_min and temp_max represent MEAN diurnal extremes, NOT absolute 
+        monthly extremes. This aggregation method is specifically designed for 
+        Hargreaves PET calculation, which requires mean monthly temperature 
+        range (Hargreaves & Samani, 1985).
+        
+        All climate extreme indices (HWDI, TN90p, GDD, frost days) are computed 
+        directly from daily temperature data and do not use these monthly 
+        aggregates.
+    
+    References:
+        Hargreaves, G.H., & Samani, Z.A. (1985). Reference crop 
+        evapotranspiration from temperature. Applied Engineering in 
+        Agriculture, 1(2), 96-99. https://doi.org/10.13031/2013.26773
+    """
     conn = _connect()
     sql = f"""
         SELECT

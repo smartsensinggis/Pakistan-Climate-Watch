@@ -38,3 +38,26 @@ export type DistrictSnapshotResponse = {
   message?: string;
 };
 
+export type DistrictDemographics = {
+  district_id: string;
+  population: number;
+  area_sqkm: number;
+  households?: number;
+  population_density?: number;
+};
+
+export type DemographicsData = {
+  metadata: {
+    source?: string;
+    source_url?: string;
+    census_portal?: string;
+    last_updated?: string;
+    notes?: string;
+  };
+  districts: Record<string, {
+    population: number;
+    area_sqkm: number;
+    households?: number;
+  }>;
+};
+

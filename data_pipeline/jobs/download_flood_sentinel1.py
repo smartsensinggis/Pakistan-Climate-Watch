@@ -14,22 +14,16 @@ import ee  # type: ignore[attr-defined]  # pylint: disable=no-member
 import pandas as pd
 
 # Ensure repo root is on sys.path so `import data_pipeline...` works even when
-# executing this file via `python data-pipeline/jobs/...` on Windows.
+# executing this file via `python data_pipeline/jobs/...` on Windows.
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-# The repo folder is named `data-pipeline/` (dash) but many scripts import
-# `data_pipeline.*` (underscore). In some environments `data_pipeline` may be an
-# installed package; in a fresh clone it often is not.
-#
-# To make this job runnable without extra packaging steps, we fall back to adding
-# `data-pipeline/` to sys.path and importing the local modules directly.
 try:
     from data_pipeline.gee.auth import get_pakistan_districts, initialize_gee
     from data_pipeline.gee.sentinel1_collections import get_sentinel1_grd
 except ModuleNotFoundError:
-    PIPELINE_SRC = REPO_ROOT / "data-pipeline"
+    PIPELINE_SRC = REPO_ROOT / "data_pipeline"
     if str(PIPELINE_SRC) not in sys.path:
         sys.path.insert(0, str(PIPELINE_SRC))
     from gee.auth import get_pakistan_districts, initialize_gee  # type: ignore[no-redef]

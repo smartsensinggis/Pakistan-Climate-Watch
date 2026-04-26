@@ -1,4 +1,4 @@
-﻿"""Monthly refresh pipeline for all portal variables."""
+"""Monthly refresh pipeline for all portal variables."""
 
 from __future__ import annotations
 
@@ -123,7 +123,6 @@ def main() -> None:
     )
 
     # Derived variables
-    _run([python, "-m", "backend.scripts.calculate_precipitation_anomaly"])
     _run([python, "-m", "backend.scripts.calculate_vci"])
 
     # Indices from updated time series

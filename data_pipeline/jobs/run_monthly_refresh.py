@@ -15,6 +15,7 @@ import pandas as pd
 from data_pipeline.jobs.download_rainfall import download_rainfall
 from data_pipeline.jobs.download_temperature import download_temperature
 from data_pipeline.jobs.download_ndvi import download_ndvi
+from data_pipeline.jobs.download_flood_sentinel1 import download_flood_sentinel1
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -53,8 +54,11 @@ def _resolve_start(latest: Optional[date], fallback_days: int = 45) -> date:
     return date.today() - timedelta(days=fallback_days)
 
 
-def _run_script(path: str) -> None:
-    subprocess.run([sys.executable, path], check=True)
+def _run_script(module_path: str) -> None:
+    """Run a Python script as a module to ensure proper imports."""
+    # Convert file path to module path (e.g., data_pipeline/jobs/script.py -> data_pipeline.jobs.script)
+    module_name = module_path.replace("/", ".").replace("\\", ".").replace(".py", "")
+    subprocess.run([sys.executable, "-m", module_name], check=True)
 
 
 def main() -> None:
@@ -92,18 +96,25 @@ def main() -> None:
     print(f"Updating NDVI: {ndvi_start} → {end_date}")
     download_ndvi(ndvi_start.isoformat(), end_date.isoformat())
 
-    # Derived datasets
-    print("Recomputing precipitation anomaly...")
-    _run_script("backend/scripts/calculate_precipitation_anomaly.py")
+    # Flood (Sentinel-1)
+    flood_extent_dir = DATA_DIR / "timeseries" / "flood" / "flood_extent"
+    flood_latest = _max_date_from_parquet_dir(flood_extent_dir)
+    flood_start = _resolve_start(flood_latest, fallback_days=60)
+    print(f"Updating flood data: {flood_start} → {end_date}")
+    download_flood_sentinel1(
+        start_date=flood_start.isoformat(),
+        end_date=end_date.isoformat(),
+    )
 
+    # Derived datasets
     print("Recomputing VCI...")
-    _run_script("backend/scripts/calculate_vci.py")
+    _run_script("backend.scripts.calculate_vci")
 
     print("Recomputing SPI/SPEI indices...")
-    _run_script("data-pipeline/jobs/run_compute_indices.py")
+    _run_script("data_pipeline.jobs.run_compute_indices")
 
     print("Recomputing ETCCDI indices (CDD, R20mm, GDD)...")
-    _run_script("data-pipeline/jobs/run_compute_agri_indices.py")
+    _run_script("data_pipeline.jobs.run_compute_agri_indices")
 
     print("✅ Monthly refresh completed.")
 

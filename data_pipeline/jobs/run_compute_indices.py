@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import argparse
 from pathlib import Path
@@ -20,7 +20,7 @@ from data_pipeline.indices.spei_calculator import SpeiConfig, compute_spei_month
 def main() -> None:
     parser = argparse.ArgumentParser(description="Compute climate indices (SPI/SPEI) from local Parquet time-series.")
     parser.add_argument("--data-dir", default="data", help="Base data directory (default: data)")
-    parser.add_argument("--cal-start", type=int, default=1991, help="Calibration start year (default: 1991)")
+    parser.add_argument("--cal-start", type=int, default=1980, help="Calibration start year (default: 1980)")
     parser.add_argument("--cal-end", type=int, default=2020, help="Calibration end year (default: 2020)")
     args = parser.parse_args()
 

@@ -4,13 +4,13 @@ This script looks at existing parquet partitions on disk to find the latest
 saved date, then resumes from the *next month* up to the *last completed month*.
 
 Run from repo root inside your conda env:
-  python data-pipeline/jobs/resume_download_flood_sentinel1.py
+  python data_pipeline/jobs/resume_download_flood_sentinel1.py
 
 Print-only (no download):
-  python data-pipeline/jobs/resume_download_flood_sentinel1.py --print-only
+  python data_pipeline/jobs/resume_download_flood_sentinel1.py --print-only
 
 Custom dirs (if you stored data somewhere else previously):
-  python data-pipeline/jobs/resume_download_flood_sentinel1.py --extent-dir D:\\old\\flood_extent --frequency-dir D:\\old\\flood_water_frequency
+  python data_pipeline/jobs/resume_download_flood_sentinel1.py --extent-dir D:\\old\\flood_extent --frequency-dir D:\\old\\flood_water_frequency
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from typing import Optional
 import pandas as pd
 
 # Ensure repo root is on sys.path so `import data_pipeline...` works even when
-# executing this file via `python data-pipeline/jobs/...` on Windows.
+# executing this file via `python data_pipeline/jobs/...` on Windows.
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))

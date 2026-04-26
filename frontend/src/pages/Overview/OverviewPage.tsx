@@ -24,9 +24,9 @@ import {
   MapPin,
   ThermometerSun,
   TrendingUp,
-  Wind,
   X,
 } from "lucide-react";
+import { ChartXAxisTick } from "../../components/charts/ChartXAxisTick";
 import { DashboardShell } from "../../layout/DashboardShell";
 import { useExploreState } from "../../hooks/useExploreState";
 import { useDistrictOverviewData } from "../../hooks/useDistrictOverviewData";
@@ -110,6 +110,45 @@ const monthlyAggregate = (
   return out.sort((a, b) => a.date.localeCompare(b.date));
 };
 
+/**
+ * Aggregate daily points into weekly bins for cleaner visualization.
+ * Each week starts on Monday and shows sum or average of daily values.
+ */
+const weeklyAggregate = (
+  points: TimeSeriesPoint[],
+  reducer: "sum" | "avg",
+): TimeSeriesPoint[] => {
+  if (!points?.length) return [];
+  
+  const map = new Map<string, { sum: number; count: number; firstDate: Date }>();
+  
+  for (const p of points) {
+    const d = safeDate(p.date);
+    if (!d || typeof p.value !== "number" || !Number.isFinite(p.value)) continue;
+    
+    // Get Monday of the week containing this date
+    const dayOfWeek = d.getDay(); // 0=Sunday, 1=Monday, ..., 6=Saturday
+    const daysFromMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1; // Sunday counts as 6 days from Monday
+    const monday = new Date(d);
+    monday.setDate(d.getDate() - daysFromMonday);
+    
+    const key = format(monday, "yyyy-MM-dd");
+    const prev = map.get(key) ?? { sum: 0, count: 0, firstDate: monday };
+    map.set(key, { sum: prev.sum + p.value, count: prev.count + 1, firstDate: monday });
+  }
+  
+  const out: TimeSeriesPoint[] = [];
+  for (const [date, agg] of map.entries()) {
+    if (!agg.count) continue;
+    out.push({
+      date,
+      value: reducer === "sum" ? agg.sum : agg.sum / agg.count,
+    });
+  }
+  
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+};
+
 const DisabledLink = ({
   to,
   children,
@@ -185,9 +224,7 @@ export const OverviewPage = () => {
   const [provinceId, setProvinceId] = useState<string>("");
   const [districtId, setDistrictId] = useState<string>("");
   const [trendMode, setTrendMode] = useState<"30d" | "12m">("30d");
-  const [chartTab, setChartTab] = useState<
-    "temperature" | "rainfall" | "precipitation_anomaly"
-  >("temperature");
+  const [chartTab, setChartTab] = useState<"temperature" | "rainfall" | "humidity">("temperature");
   const [indicesTab, setIndicesTab] = useState<"drought" | "vegetation">("drought");
 
   const provinceOptions: ProvinceOption[] = explore.options?.provinces ?? [];
@@ -341,9 +378,9 @@ export const OverviewPage = () => {
     return {
       temp_mean: temperature,
       precipitation: rainfall,
-      precipitation_anomaly: rainfall,
       ndvi,
       vci: ndvi,
+      relative_humidity: freshness.datasets.find((d) => d.id === "humidity")?.latest_date || temperature,
     };
   }, [freshness.datasets]);
 
@@ -369,17 +406,17 @@ export const OverviewPage = () => {
     district?.data_id,
     latestByVariable,
   );
-  const { series, loading, error } = overviewData;
+  const { series, loading, error, missingVariables } = overviewData;
 
   const tempLatest = latestPoint(series.temp_mean);
   const rainLatest = latestPoint(series.precipitation);
-  const precipAnomalyLatest = latestPoint(series.precipitation_anomaly);
   const ndviLatest = latestPoint(series.ndvi);
   const vciLatest = latestPoint(series.vci);
   const spi3Latest = latestPoint(series.spi3);
   const spi6Latest = latestPoint(series.spi6);
   const spi12Latest = latestPoint(series.spi12);
   const spei6Latest = latestPoint(series.spei6);
+  const humidityLatest = latestPoint(series.relative_humidity);
 
   const vegetationDatasetLatest = latestByVariable.ndvi;
 
@@ -389,29 +426,26 @@ export const OverviewPage = () => {
       : undefined;
 
   // Trend mode:
-  // - 30d: show recent raw points (whatever frequency exists)
-  // - 12m: show monthly aggregates for all 3 charts (consistent comparison)
+  // - 30d: show last 30 daily points (clean, detailed)
+  // - 12m: show last 365 daily points, but visualize smartly:
+  //   * Temperature: daily line chart (365 points, smooth trend)
+  //   * Rainfall: weekly bars (~52 bars, cleaner than 365 daily bars)
   const tempChart =
     trendMode === "12m"
-      ? lastNPoints(monthlyAggregate(series.temp_mean, "avg"), 12)
+      ? windowByDays(series.temp_mean, 365)  // All daily data for 12 months
       : windowByDays(series.temp_mean, 30);
   const rainChart =
     trendMode === "12m"
-      ? lastNPoints(monthlyAggregate(series.precipitation, "sum"), 12)
-      : windowByDays(series.precipitation, 30);
-  const precipAnomalyChart =
+      ? weeklyAggregate(windowByDays(series.precipitation, 365), "sum")  // Weekly totals
+      : windowByDays(series.precipitation, 30);  // Daily values
+  const humidityChart =
     trendMode === "12m"
-      ? lastNPoints(series.precipitation_anomaly, 12)
-      : lastNPoints(series.precipitation_anomaly, 6);
+      ? windowByDays(series.relative_humidity, 365)
+      : windowByDays(series.relative_humidity, 30);
 
-  const activeTrendCount =
-    chartTab === "temperature"
-      ? tempChart.length
-      : chartTab === "rainfall"
-        ? rainChart.length
-        : precipAnomalyChart.length;
+  const activeTrendCount = chartTab === "temperature" ? tempChart.length : chartTab === "rainfall" ? rainChart.length : humidityChart.length;
 
-  const trendLabel = trendMode === "12m" ? "12 months" : "30 days";
+  const trendLabel = trendMode === "12m" ? "12 months (daily)" : "30 days";
 
   const TabBar = ({
     items,
@@ -523,12 +557,24 @@ export const OverviewPage = () => {
     return "Normal";
   };
 
-  const chartTick = (value: string) => {
-    const d = safeDate(value);
-    if (!d) return value;
-    return trendMode === "12m" ? format(d, "MMM yy") : format(d, "MMM d");
+  // X-axis tick format:
+  // - 30d: dayMonth (e.g., "Jan 15")
+  // - 12m: monthYear (e.g., "Jan 2024") - shows fewer ticks for 365 daily points
+  const chartTickMode = trendMode === "12m" ? "monthYear" : "dayMonth";
+  
+  // Smart X-axis interval based on data count:
+  // - 30 days: show ~6 ticks (every 5 days)
+  // - 365 days (temp): show ~12 ticks (every ~30 days)
+  // - ~52 weeks (rain): show ~12 ticks (every ~4 weeks)
+  const getXAxisInterval = (dataLength: number) => {
+    if (dataLength <= 30) return Math.floor(dataLength / 6) || 0; // ~6 ticks
+    if (dataLength <= 60) return Math.floor(dataLength / 8) || 0; // ~8 ticks
+    return Math.floor(dataLength / 12) || 0; // ~12 ticks for longer series
   };
-
+  
+  const tempXInterval = getXAxisInterval(tempChart.length);
+  const rainXInterval = getXAxisInterval(rainChart.length);
+  // Anomaly Y-domain: always include 0 so ref line is at zero; negative below, positive above.
   return (
     <DashboardShell pageTitle="Overview">
       <div className="mx-auto w-full max-w-7xl space-y-4">
@@ -605,6 +651,14 @@ export const OverviewPage = () => {
                   Notice
                 </span>
               )}
+              {!error && missingVariables && missingVariables.length > 0 && (
+                <span
+                  className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-400"
+                  title={`No data yet for: ${missingVariables.join(", ")}. Run the vegetation and drought-indices pipelines to add them.`}
+                >
+                  {missingVariables.length} variable{missingVariables.length === 1 ? "" : "s"} not available yet
+                </span>
+              )}
             </div>
           </header>
 
@@ -626,7 +680,7 @@ export const OverviewPage = () => {
           )}
         </section>
 
-        {/* KPI CARDS (3 only; NDVI removed per request) */}
+        {/* KPI CARDS */}
         <section className="-mx-4 px-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {[
@@ -659,20 +713,18 @@ export const OverviewPage = () => {
                 stroke: "#3b82f6",
               },
               {
-                key: "anom",
-                title: "Precip anomaly",
-                icon: Wind,
+                key: "humidity",
+                title: "Humidity",
+                icon: Droplet,
                 iconClass:
-                  "bg-indigo-50 text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-300",
+                  "bg-cyan-50 text-cyan-600 dark:bg-cyan-500/10 dark:text-cyan-300",
                 value:
-                  typeof precipAnomalyLatest?.value === "number"
-                    ? precipAnomalyLatest.value.toFixed(1)
-                    : "—",
+                  typeof humidityLatest?.value === "number" ? humidityLatest.value.toFixed(1) : "—",
                 unit: "%",
                 kind: "daily" as const,
-                date: precipAnomalyLatest?.date,
-                chart: lastNPoints(series.precipitation_anomaly, 12),
-                stroke: "#6366f1",
+                date: humidityLatest?.date,
+                chart: lastNPoints(series.relative_humidity, 12),
+                stroke: "#06b6d4",
               },
             ].map((kpi) => {
               const Icon = kpi.icon;
@@ -722,7 +774,18 @@ export const OverviewPage = () => {
                       </div>
 
                       <p className="mt-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                        {kpi.date ? observationLabel(kpi.date) : loading ? "Loading…" : "No observations"}
+                        {(kpi as any).comingSoon ? (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-cyan-50 px-2 py-0.5 text-cyan-700 dark:bg-cyan-500/10 dark:text-cyan-300">
+                            <Database className="h-3 w-3" />
+                            Data integration in progress
+                          </span>
+                        ) : kpi.date ? (
+                          observationLabel(kpi.date)
+                        ) : loading ? (
+                          "Loading…"
+                        ) : (
+                          "No observations"
+                        )}
                       </p>
                     </div>
                   </div>
@@ -775,10 +838,10 @@ export const OverviewPage = () => {
                   items={[
                     { value: "temperature", label: "Temperature" },
                     { value: "rainfall", label: "Rainfall" },
-                    { value: "precipitation_anomaly", label: "Precip anomaly" },
+                    { value: "humidity", label: "Humidity" },
                   ]}
                   value={chartTab}
-                  onChange={setChartTab}
+                  onChange={(v) => setChartTab(v as "temperature" | "rainfall" | "humidity")}
                 />
               </div>
 
@@ -798,15 +861,20 @@ export const OverviewPage = () => {
                         </p>
                       ) : (
                         <ResponsiveContainer width="100%" height="100%">
-                          <LineChart data={tempChart}>
+                          <LineChart data={tempChart} margin={{ bottom: 52 }}>
                             <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.2} />
-                            <XAxis dataKey="date" tickFormatter={chartTick} />
+                            <XAxis 
+                              dataKey="date" 
+                              tick={<ChartXAxisTick mode={chartTickMode} />} 
+                              interval={tempXInterval} 
+                              tickMargin={4} 
+                            />
                             <YAxis />
                             <Tooltip
                               labelFormatter={(label) => formatLabelDate(String(label))}
                               formatter={(value: any) => [`${Number(value).toFixed(1)} °C`, "Temp"]}
                             />
-                            <Line type="monotone" dataKey="value" stroke="#ef4444" strokeWidth={2} dot={false} />
+                            <Line type="monotone" dataKey="value" stroke="#b91c1c" strokeWidth={2} dot={false} />
                           </LineChart>
                         </ResponsiveContainer>
                       )}
@@ -829,13 +897,18 @@ export const OverviewPage = () => {
                         </p>
                       ) : (
                         <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={rainChart}>
+                          <BarChart data={rainChart} margin={{ bottom: 52 }}>
                             <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.2} />
-                            <XAxis dataKey="date" tickFormatter={chartTick} />
+                            <XAxis 
+                              dataKey="date" 
+                              tick={<ChartXAxisTick mode={chartTickMode} />} 
+                              interval={rainXInterval} 
+                              tickMargin={4} 
+                            />
                             <YAxis />
                             <Tooltip
                               labelFormatter={(label) => formatLabelDate(String(label))}
-                              formatter={(value: any) => [`${Number(value).toFixed(1)} mm`, "Rain"]}
+                              formatter={(value: any) => [`${Number(value).toFixed(1)} mm`, trendMode === "12m" ? "Weekly" : "Daily"]}
                             />
                             <Bar dataKey="value" fill="#3b82f6" radius={[6, 6, 0, 0]} />
                           </BarChart>
@@ -845,30 +918,35 @@ export const OverviewPage = () => {
                   </>
                 ) : null}
 
-                {chartTab === "precipitation_anomaly" ? (
+                {chartTab === "humidity" ? (
                   <>
                     <div className="flex items-center gap-2">
-                      <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-indigo-50 text-indigo-600 dark:bg-indigo-500/10 dark:text-indigo-300">
-                        <Wind className="h-4 w-4" />
+                      <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-cyan-50 text-cyan-600 dark:bg-cyan-500/10 dark:text-cyan-300">
+                        <Droplet className="h-4 w-4" />
                       </span>
-                      <p className="ui-metric-title">Precipitation anomaly</p>
+                      <p className="ui-metric-title">Relative Humidity</p>
                     </div>
                     <div className="mt-3 h-64">
-                      {precipAnomalyChart.length === 0 ? (
+                      {humidityChart.length === 0 ? (
                         <p className="text-sm text-gray-600 dark:text-slate-300">
-                          {loading ? "Loading anomaly…" : "No anomaly data available."}
+                          {loading ? "Loading humidity…" : "No humidity data available."}
                         </p>
                       ) : (
                         <ResponsiveContainer width="100%" height="100%">
-                          <LineChart data={precipAnomalyChart}>
+                          <LineChart data={humidityChart} margin={{ bottom: 52 }}>
                             <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.2} />
-                            <XAxis dataKey="date" tickFormatter={chartTick} />
-                            <YAxis />
+                            <XAxis 
+                              dataKey="date" 
+                              tick={<ChartXAxisTick mode={chartTickMode} />} 
+                              interval={getXAxisInterval(humidityChart.length)} 
+                              tickMargin={4} 
+                            />
+                            <YAxis domain={['auto', 'auto']} />
                             <Tooltip
                               labelFormatter={(label) => formatLabelDate(String(label))}
-                              formatter={(value: any) => [`${Number(value).toFixed(1)} %`, "Anomaly"]}
+                              formatter={(value: any) => [`${Number(value).toFixed(1)} %`, "Humidity"]}
                             />
-                            <Line type="monotone" dataKey="value" stroke="#6366f1" strokeWidth={2} dot={false} />
+                            <Line type="monotone" dataKey="value" stroke="#06b6d4" strokeWidth={2} dot={false} />
                           </LineChart>
                         </ResponsiveContainer>
                       )}

@@ -42,7 +42,7 @@ def reduce_chunk(
         .filterDate(start_iso, end_iso)
         .map(mask_modis_ndvi)
         .map(lambda img: img.set("date", img.date().format("YYYY-MM-dd")))
-        .map(lambda img: img.set("period_key", img.date().format("MM-dd")))
+        .map(lambda img: img.set("period_key", img.date().format("DDD")))
     )
 
     rows: List[dict] = []
@@ -75,25 +75,6 @@ def reduce_chunk(
                 }
             )
     return rows
-
-
-def compute_vci(df: pd.DataFrame) -> pd.DataFrame:
-    df["period_key"] = df["period_key"].fillna(
-        pd.to_datetime(df["date"]).dt.strftime("%m-%d")
-    )
-    baseline = (
-        df.groupby(["district_id", "period_key"])["ndvi"]
-        .agg(["min", "max"])
-        .reset_index()
-        .rename(columns={"min": "baseline_min", "max": "baseline_max"})
-    )
-    df = df.merge(baseline, on=["district_id", "period_key"], how="left")
-    df["range"] = df["baseline_max"] - df["baseline_min"]
-    df["vci"] = ((df["ndvi"] - df["baseline_min"]) / df["range"]) * 100
-    df.loc[df["range"] == 0, "vci"] = None
-    df["vci"] = df["vci"].clip(lower=0, upper=100)
-    df = df.drop(columns=["range"])
-    return df
 
 
 def load_existing() -> pd.DataFrame | None:

@@ -10,7 +10,7 @@ from typing import List, Optional
 import pandas as pd
 import pyarrow.parquet as pq
 
-from app.constants.data_paths import (
+from app.constants.data_paths import (  # type: ignore[import-not-found]  # pylint: disable=import-error
     RAINFALL_DISTRICT_DAILY,
     RAINFALL_DISTRICT_DAILY_DIR,
     TEMPERATURE_DISTRICT_DAILY,
@@ -73,7 +73,7 @@ def _load_latest_date(path: Path) -> tuple[Optional[date], int]:
         for f in files:
             try:
                 row_count += int(pq.ParquetFile(f).metadata.num_rows)
-            except Exception:  # pragma: no cover
+            except Exception:  # pylint: disable=broad-except  # pragma: no cover
                 pass
         # Latest date from the last file (assumes year-based naming)
         df = pd.read_parquet(files[-1], columns=["date"])

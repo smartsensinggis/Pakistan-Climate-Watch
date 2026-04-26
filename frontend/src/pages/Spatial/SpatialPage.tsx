@@ -8,7 +8,9 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Check, ChevronDown, MapPin, X } from "lucide-react";
+import { Check, ChevronDown, MapPin, X, Users, Download } from "lucide-react";
+import type { Map as MapLibreMap } from "maplibre-gl";
+import { ChartXAxisTick } from "../../components/charts/ChartXAxisTick";
 import { DashboardShell } from "../../layout/DashboardShell";
 import { useExploreState } from "../../hooks/useExploreState";
 import { useSnapshotLayer } from "../../hooks/useSnapshotLayer";
@@ -39,6 +41,110 @@ const toIsoDate = (value?: string) => {
   return parsed.toISOString().split("T")[0];
 };
 
+const CommandSelect = ({
+  value,
+  options,
+  placeholder,
+  disabled,
+  onChange,
+  buttonClassName,
+  menuAlign = "left",
+}: {
+  value: string;
+  options: SelectOption[];
+  placeholder: string;
+  disabled?: boolean;
+  onChange: (value: string) => void;
+  buttonClassName?: string;
+  menuAlign?: "left" | "right";
+}) => {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const selected = options.find((o) => o.value === value);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocMouseDown = (e: MouseEvent) => {
+      if (!rootRef.current) return;
+      if (!rootRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDocMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onDocMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen((v) => !v)}
+        className={[
+          "inline-flex h-8 items-center gap-2 rounded-xl bg-transparent px-2 text-left text-sm font-semibold text-gray-900",
+          "hover:bg-slate-100/70 disabled:opacity-60 disabled:hover:bg-transparent",
+          "dark:text-white dark:hover:bg-slate-800/60",
+          buttonClassName ?? "",
+        ].join(" ")}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+      >
+        <span className="min-w-0 flex-1 truncate">{selected?.label ?? placeholder}</span>
+        <ChevronDown className="h-4 w-4 text-slate-500 dark:text-slate-300" />
+      </button>
+
+      {open ? (
+        <div
+          role="listbox"
+          className={[
+            "absolute z-50 mt-2 w-[260px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl",
+            "dark:border-slate-800 dark:bg-slate-950",
+            menuAlign === "right" ? "right-0" : "left-0",
+          ].join(" ")}
+        >
+          <div className="max-h-64 overflow-auto py-1">
+            {options.length === 0 ? (
+              <div className="px-3 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+                {disabled ? "Disabled" : "No options"}
+              </div>
+            ) : (
+              options.map((opt) => {
+                const active = opt.value === value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => {
+                      onChange(opt.value);
+                      setOpen(false);
+                    }}
+                    className={[
+                      "flex w-full items-center justify-between gap-3 px-3 py-2 text-sm",
+                      active
+                        ? "bg-primary-600 text-white"
+                        : "text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-900",
+                    ].join(" ")}
+                  >
+                    <span className="truncate">{opt.label}</span>
+                    {active ? <Check className="h-4 w-4" /> : <span className="h-4 w-4" />}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
 export const SpatialPage = () => {
   const explore = useExploreState();
   const [variableId, setVariableId] = useState(VARIABLE_FALLBACK);
@@ -52,6 +158,8 @@ export const SpatialPage = () => {
   const [series, setSeries] = useState<TimeSeriesPoint[]>([]);
   const [seriesLoading, setSeriesLoading] = useState(false);
   const [seriesError, setSeriesError] = useState<string>();
+  const [showDensityLayer, setShowDensityLayer] = useState(false);
+  const mapInstanceRef = useRef<MapLibreMap | null>(null);
 
   const { selectedRegion, setSelectedRegion, setActiveProvince } = useDashboardStore((state) => ({
     selectedRegion: state.selectedRegion,
@@ -65,6 +173,32 @@ export const SpatialPage = () => {
     setProvinceFilter("");
     setDistrictFilter("");
   }, [setSelectedRegion, setActiveProvince]);
+
+  const downloadMap = () => {
+    if (!mapInstanceRef.current) {
+      alert("Map not ready. Please wait for the map to load.");
+      return;
+    }
+    
+    try {
+      const regionLabel = selectedRegion?.name ?? "pakistan";
+      const safeName = regionLabel.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      const filename = `climate-${safeName}-${variableId}-${normalizedDate || "latest"}.png`;
+
+      const canvas = mapInstanceRef.current.getCanvas();
+      const dataURL = canvas.toDataURL("image/png");
+      
+      const link = document.createElement("a");
+      link.href = dataURL;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } catch (error) {
+      console.error("Failed to download map:", error);
+      alert("Failed to download map. Please try again.");
+    }
+  };
 
   const variableOptions = explore.options?.variables ?? [];
   const indexOptions = explore.options?.indices ?? [];
@@ -85,8 +219,6 @@ export const SpatialPage = () => {
       kind: "index" as const,
     }));
 
-    // Remove duplicate IDs (e.g., VCI in both indices and variables).
-    // Prefer variables over indices by applying them last.
     const unique = new Map<string, SpatialOption>();
     [...indices, ...vars].forEach((option) => {
       unique.set(option.id, option);
@@ -188,110 +320,6 @@ export const SpatialPage = () => {
     }));
   }, [districtOptions]);
 
-  const CommandSelect = ({
-    value,
-    options,
-    placeholder,
-    disabled,
-    onChange,
-    buttonClassName,
-    menuAlign = "left",
-  }: {
-    value: string;
-    options: SelectOption[];
-    placeholder: string;
-    disabled?: boolean;
-    onChange: (value: string) => void;
-    buttonClassName?: string;
-    menuAlign?: "left" | "right";
-  }) => {
-    const [open, setOpen] = useState(false);
-    const rootRef = useRef<HTMLDivElement | null>(null);
-    const selected = options.find((o) => o.value === value);
-
-    useEffect(() => {
-      if (!open) return;
-      const onDocMouseDown = (e: MouseEvent) => {
-        if (!rootRef.current) return;
-        if (!rootRef.current.contains(e.target as Node)) {
-          setOpen(false);
-        }
-      };
-      const onKeyDown = (e: KeyboardEvent) => {
-        if (e.key === "Escape") setOpen(false);
-      };
-      document.addEventListener("mousedown", onDocMouseDown);
-      document.addEventListener("keydown", onKeyDown);
-      return () => {
-        document.removeEventListener("mousedown", onDocMouseDown);
-        document.removeEventListener("keydown", onKeyDown);
-      };
-    }, [open]);
-
-    return (
-      <div ref={rootRef} className="relative">
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => setOpen((v) => !v)}
-          className={[
-            "inline-flex h-8 items-center gap-2 rounded-xl bg-transparent px-2 text-left text-sm font-semibold text-gray-900",
-            "hover:bg-slate-100/70 disabled:opacity-60 disabled:hover:bg-transparent",
-            "dark:text-white dark:hover:bg-slate-800/60",
-            buttonClassName ?? "",
-          ].join(" ")}
-          aria-haspopup="listbox"
-          aria-expanded={open}
-        >
-          <span className="min-w-0 flex-1 truncate">{selected?.label ?? placeholder}</span>
-          <ChevronDown className="h-4 w-4 text-slate-500 dark:text-slate-300" />
-        </button>
-
-        {open ? (
-          <div
-            role="listbox"
-            className={[
-              "absolute z-50 mt-2 w-[260px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl",
-              "dark:border-slate-800 dark:bg-slate-950",
-              menuAlign === "right" ? "right-0" : "left-0",
-            ].join(" ")}
-          >
-            <div className="max-h-64 overflow-auto py-1">
-              {options.length === 0 ? (
-                <div className="px-3 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-                  {disabled ? "Disabled" : "No options"}
-                </div>
-              ) : (
-                options.map((opt) => {
-                  const active = opt.value === value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => {
-                        onChange(opt.value);
-                        setOpen(false);
-                      }}
-                      className={[
-                        "flex w-full items-center justify-between gap-3 px-3 py-2 text-sm",
-                        active
-                          ? "bg-primary-600 text-white"
-                          : "text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-900",
-                      ].join(" ")}
-                    >
-                      <span className="truncate">{opt.label}</span>
-                      {active ? <Check className="h-4 w-4" /> : <span className="h-4 w-4" />}
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        ) : null}
-      </div>
-    );
-  };
-
   const latestAvailableDate =
     snapshotLayer.data?.resolved_date || snapshotLayer.data?.latest_date;
 
@@ -302,9 +330,23 @@ export const SpatialPage = () => {
     }
   }, [latestAvailableDate, dateMode]);
 
+  // Sync dropdown filters when a district/province is selected via map click
   useEffect(() => {
-    if (selectedRegion?.level === "district") {
+    if (!selectedRegion) return;
+    if (selectedRegion.level === "district") {
       setModalVariableId(variableId);
+      const district = explore.options?.districts.find(
+        (d) => String(d.district_id) === selectedRegion.code,
+      );
+      if (district) {
+        setProvinceFilter(String(district.province_id));
+        setDistrictFilter(String(district.district_id));
+      }
+    } else if (selectedRegion.level === "province") {
+      if (provinceFilter !== selectedRegion.code) {
+        setProvinceFilter(selectedRegion.code);
+        setDistrictFilter("");
+      }
     }
   }, [selectedRegion, variableId]);
 
@@ -370,7 +412,6 @@ export const SpatialPage = () => {
    * - For drought indices (SPI/SPEI): higher is better (recovering from drought)
    * - For vegetation (NDVI/VCI): higher is better (healthier vegetation)
    * - For temperature: direction shown without value judgment (depends on season)
-   * - For precipitation anomaly: moving toward 0 is improving (normalizing)
    */
   const trendLabel = useMemo(() => {
     if (sortedSeries.length < 2) return "—";
@@ -394,14 +435,6 @@ export const SpatialPage = () => {
       return isIncreasing ? "↑ Improving" : "↓ Declining";
     }
     
-    // Precipitation anomaly: closer to 0 is better (both extremes are bad)
-    if (varId.includes("precip") && varId.includes("anomaly")) {
-      const oldSeverity = Math.abs(first);
-      const newSeverity = Math.abs(last);
-      if (Math.abs(newSeverity - oldSeverity) < 5) return "→ Stable";
-      return newSeverity < oldSeverity ? "✓ Normalizing" : "⚠ More extreme";
-    }
-    
     // Temperature: show direction without judgment (context-dependent)
     if (varId.includes("temp")) {
       return `${arrow} ${isIncreasing ? "Warming" : "Cooling"}`;
@@ -410,6 +443,15 @@ export const SpatialPage = () => {
     // Default: just show direction
     return `${arrow} ${isIncreasing ? "Increasing" : "Decreasing"}`;
   }, [sortedSeries, modalVariableId]);
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setModalOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [modalOpen]);
 
   const quickSwitch = (id: string) => {
     setModalVariableId(id);
@@ -499,6 +541,29 @@ export const SpatialPage = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 md:justify-end">
+          <button
+            type="button"
+            onClick={downloadMap}
+            title="Download map as PNG"
+            className="inline-flex items-center gap-2 rounded-full bg-primary-600 px-3 py-1 text-xs font-semibold text-white hover:bg-primary-700 transition-colors shadow-sm"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>Download Map</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowDensityLayer((v) => !v)}
+            title={showDensityLayer ? "Hide population density layer" : "Show population density layer"}
+            className={[
+              "inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold transition-colors",
+              showDensityLayer
+                ? "bg-amber-500 text-white"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800/60 dark:text-slate-200 dark:hover:bg-slate-700/60",
+            ].join(" ")}
+          >
+            <Users className="h-3.5 w-3.5" />
+            <span>Density</span>
+          </button>
           <span className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 dark:bg-slate-800/60 dark:text-slate-200">
             <span className="text-slate-500 dark:text-slate-300">Date</span>
             <input
@@ -533,6 +598,8 @@ export const SpatialPage = () => {
           snapshots={snapshotLayer.data}
           snapshotsLoading={snapshotLayer.loading}
           snapshotsError={snapshotLayer.error}
+          showDensityLayer={showDensityLayer}
+          onMapReady={(map) => { mapInstanceRef.current = map; }}
         />
         {/* Inspector removed for cleaner full-screen map; modal handles details */}
         {modalOpen && selectedRegion?.level === "district" && (
@@ -546,7 +613,17 @@ export const SpatialPage = () => {
               <header className="spatial-modal__header">
                 <div>
                   <h3>{selectedRegion.name}</h3>
-                  <p>{selectedRegion.code}</p>
+                  <p>{(() => {
+                    const district = explore.options?.districts.find(
+                      (d) => String(d.district_id) === selectedRegion.code,
+                    );
+                    const province = district
+                      ? explore.options?.provinces.find(
+                          (p) => String(p.province_id) === String(district.province_id),
+                        )
+                      : undefined;
+                    return province?.province_name ?? "District";
+                  })()}</p>
                 </div>
                 <button type="button" onClick={() => setModalOpen(false)}>
                   ×
@@ -590,8 +667,8 @@ export const SpatialPage = () => {
                   <p>No data available.</p>
                 ) : (
                   <ResponsiveContainer width="100%" height={220}>
-                    <LineChart data={sortedSeries}>
-                      <XAxis dataKey="date" tickFormatter={(d) => format(new Date(d), "MMM yy")} />
+                    <LineChart data={sortedSeries} margin={{ bottom: 52 }}>
+                      <XAxis dataKey="date" tick={<ChartXAxisTick mode="monthYear" />} interval="preserveStartEnd" tickMargin={4} />
                       <YAxis />
                       <Tooltip
                         labelFormatter={(label) => format(new Date(label as string), "MMM d, yyyy")}

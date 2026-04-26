@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Iterable, Literal, Optional
@@ -21,7 +21,7 @@ class SpiConfig:
     scales: tuple[int, ...] = (3, 6, 12)
     distribution: Distribution = Distribution.gamma
     periodicity: compute.Periodicity = compute.Periodicity.monthly
-    calibration_start_year: int = 1991
+    calibration_start_year: int = 1980
     calibration_end_year: int = 2020
 
 
@@ -43,9 +43,28 @@ def compute_spi_monthly(
 
     start_year = int(df["date"].dt.year.min())
     end_year = int(df["date"].dt.year.max())
+    
     # Clamp calibration to available range
     cal_start = max(config.calibration_start_year, start_year)
     cal_end = min(config.calibration_end_year, end_year)
+    cal_years = cal_end - cal_start + 1
+    
+    # Warn if calibration period was truncated due to data availability
+    if cal_start > config.calibration_start_year or cal_end < config.calibration_end_year:
+        print(
+            f"WARNING: SPI calibration period truncated to {cal_start}-{cal_end} ({cal_years} years) "
+            f"due to data availability (data range: {start_year}-{end_year}). "
+            f"Standard calibration: {config.calibration_start_year}-{config.calibration_end_year}. "
+            f"SPI values may not be directly comparable across districts with different calibration periods."
+        )
+    
+    # Validate minimum calibration period (WMO recommends 30+ years, enforce 20 minimum)
+    if cal_years < 20:
+        raise ValueError(
+            f"Insufficient calibration period for SPI: {cal_start}-{cal_end} ({cal_years} years). "
+            f"SPI requires at least 20 years for reliable statistics (WMO recommends 30+). "
+            f"Data range: {start_year}-{end_year}."
+        )
 
     out_by_scale: dict[int, list[pd.DataFrame]] = {s: [] for s in config.scales}
 

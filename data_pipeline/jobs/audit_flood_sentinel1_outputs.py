@@ -1,9 +1,9 @@
 """Audit Sentinel-1 flood outputs (extent + water frequency) for missing months/districts.
 
 Usage (run from repo root, in your conda env):
-  python data-pipeline/jobs/audit_flood_sentinel1_outputs.py
-  python data-pipeline/jobs/audit_flood_sentinel1_outputs.py --kind extent
-  python data-pipeline/jobs/audit_flood_sentinel1_outputs.py --kind frequency
+  python data_pipeline/jobs/audit_flood_sentinel1_outputs.py
+  python data_pipeline/jobs/audit_flood_sentinel1_outputs.py --kind extent
+  python data_pipeline/jobs/audit_flood_sentinel1_outputs.py --kind frequency
 """
 
 from __future__ import annotations

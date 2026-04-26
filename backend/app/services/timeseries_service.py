@@ -1,4 +1,4 @@
-﻿"""Shared helpers for loading climate time-series data.
+"""Shared helpers for loading climate time-series data.
 
 Preference order:
 - Use local Parquet-derived datasets when available (authoritative for indices like VCI).
@@ -14,10 +14,10 @@ from typing import Dict, Iterable, Optional, Tuple, cast
 
 import pandas as pd
 
-from app.config import settings
-from app.data.duckdb_client import db_client
-from app.data.parquet_reader import get_parquet_file
-from app.services.gee_client import get_gee_client
+from app.config import settings  # pylint: disable=import-error
+from app.data.duckdb_client import db_client  # pylint: disable=import-error
+from app.data.parquet_reader import get_parquet_file  # pylint: disable=import-error
+from app.services.gee_client import get_gee_client  # pylint: disable=import-error
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +27,6 @@ TEMPERATURE_PARQUET_RELATIVE = "timeseries/temperature/district_daily.parquet"
 TEMPERATURE_PARQUET_DIR_RELATIVE = "timeseries/temperature/district_daily"
 RAINFALL_PARQUET_RELATIVE = "timeseries/rainfall/chirps_district_daily.parquet"
 RAINFALL_PARQUET_DIR_RELATIVE = "timeseries/rainfall/chirps_district_daily"
-PRECIP_ANOMALY_PARQUET_DIR_RELATIVE = "timeseries/rainfall/precipitation_anomaly"
 VEGETATION_PARQUET_RELATIVE = "timeseries/vegetation/ndvi_district_16day.parquet"
 VCI_PARQUET_DIR_RELATIVE = "timeseries/indices/vci"
 FLOOD_EXTENT_PARQUET_DIR_RELATIVE = "timeseries/flood/flood_extent"
@@ -67,10 +66,6 @@ SNAPSHOT_PARQUET_SOURCES: Dict[str, Dict[str, str]] = {
     "vci": {
         "path": VCI_PARQUET_DIR_RELATIVE,
         "column": "vci",
-    },
-    "precipitation_anomaly": {
-        "path": "timeseries/rainfall/precipitation_anomaly",
-        "column": "anomaly_pct",
     },
     "spi3": {
         "path": "timeseries/indices/spi/spi3_monthly_*.parquet",
@@ -159,7 +154,6 @@ def _parquet_timeseries(
     - Rainfall (CHIRPS) daily:  timeseries/rainfall/chirps_district_daily.parquet
     - NDVI (pipeline) 16-day: timeseries/vegetation/ndvi_district_16day.parquet
     - VCI (pipeline) 16-day: timeseries/indices/vci/*.parquet (preferred)
-    - Precipitation anomaly: timeseries/rainfall/precipitation_anomaly/*.parquet
 
     Notes:
     - Temperature/rainfall parquets in this repo use *legacy numeric district_id* (e.g. 40308).
@@ -195,14 +189,14 @@ def _parquet_timeseries(
         column = "rainfall_mm"
         where = ["CAST(district_id AS VARCHAR) = ?"]
         params = [str(district_id)]
-    elif variable_id == "precipitation_anomaly":
-        parquet_dir = settings.data_dir / PRECIP_ANOMALY_PARQUET_DIR_RELATIVE
-        if not parquet_dir.exists() or not parquet_dir.is_dir():
+    elif variable_id in ("relative_humidity", "dewpoint_temp"):
+        humidity_dir = settings.data_dir / "timeseries/humidity/district_daily"
+        if not humidity_dir.exists() or not humidity_dir.is_dir():
             return None
-        if not any(parquet_dir.glob("*.parquet")):
+        if not any(humidity_dir.glob("*.parquet")):
             return None
-        parquet = parquet_dir
-        column = "anomaly_pct"
+        parquet = humidity_dir
+        column = variable_id
         where = ["CAST(district_id AS VARCHAR) = ?"]
         params = [str(district_id)]
     elif variable_id == "flood_extent":
@@ -298,7 +292,7 @@ def _parquet_timeseries(
     """
     try:
         df = db_client.fetch_df(sql, *params)
-    except Exception as exc:  # pragma: no cover
+    except Exception as exc:  # pylint: disable=broad-except  # pragma: no cover
         logger.warning("Parquet timeseries query failed for %s/%s: %s", district_id, variable_id, exc)
         return None
     if df.empty:
@@ -341,7 +335,7 @@ def _gee_timeseries(
         return EMPTY_TIMESERIES.copy()
     try:
         gee_df = gee_client.get_timeseries(district_id, variable_id, start_date, end_date)
-    except Exception as exc:  # pragma: no cover
+    except Exception as exc:  # pylint: disable=broad-except  # pragma: no cover
         logger.warning("GEE timeseries failed for %s/%s: %s", district_id, variable_id, exc)
         return EMPTY_TIMESERIES.copy()
     if gee_df.empty:
@@ -357,7 +351,7 @@ def _gee_snapshot_map(variable_id: str, target_date: Optional[date]) -> Optional
         return EMPTY_SNAPSHOT.copy()
     try:
         gee_df = gee_client.get_snapshot_map(variable_id, target_date)
-    except Exception as exc:  # pragma: no cover
+    except Exception as exc:  # pylint: disable=broad-except  # pragma: no cover
         logger.warning("GEE snapshot failed for %s: %s", variable_id, exc)
         return EMPTY_SNAPSHOT.copy()
     if gee_df.empty:
@@ -420,16 +414,16 @@ def get_timeseries(
 
     # If Parquet is supported but empty/missing for this district, fall back to GEE for reliability.
     gee_df = _gee_timeseries(str(district_id), variable_id, start_date, end_date)
-    if not gee_df.empty:
+    if gee_df is not None and not gee_df.empty:
         logger.debug("Served timeseries from GEE for %s/%s", district_id, variable_id)
         if variable_id not in INDEX_VARIABLE_IDS:
             _cache_set(cache_key, gee_df)
         return cast(pd.DataFrame, gee_df)
 
-    # If GEE is empty, return Parquet empty (if Parquet is supported) else empty.
+    # If GEE is empty or None, return empty timeseries.
     if parquet_supported:
         return EMPTY_TIMESERIES.copy()
-    return cast(pd.DataFrame, gee_df)
+    return EMPTY_TIMESERIES.copy()
 
 
 def _parquet_snapshot_map(
@@ -486,10 +480,10 @@ def _parquet_snapshot_map(
             params = [before]
         try:
             latest_df = db_client.fetch_df(sql, *params)
-        except Exception as exc:  # pragma: no cover
+        except Exception as exc:  # pylint: disable=broad-except  # pragma: no cover
             logger.warning("Parquet snapshot latest-date query failed for %s: %s", variable_id, exc)
             return None
-        if latest_df.empty or latest_df["max_date"].isna().all():
+        if latest_df.empty or bool(latest_df["max_date"].isna().all()):
             return None
         resolved = latest_df["max_date"].iloc[0]
         if isinstance(resolved, pd.Timestamp):
@@ -512,7 +506,7 @@ def _parquet_snapshot_map(
     def query_snapshot(date_value: date) -> pd.DataFrame:
         try:
             return db_client.fetch_df(sql, date_value)
-        except Exception as exc:  # pragma: no cover
+        except Exception as exc:  # pylint: disable=broad-except  # pragma: no cover
             logger.warning(
                 "Parquet snapshot query failed for %s on %s: %s",
                 variable_id,
@@ -551,7 +545,7 @@ def get_latest_snapshots(
         if district_rows.empty:
             snapshots[variable_id] = None
             continue
-        latest = district_rows.sort_values("date").iloc[-1]
+        latest = district_rows.sort_values(by="date").iloc[-1]
         value = latest["value"]
         snapshots[variable_id] = {
             "date": latest["date"],

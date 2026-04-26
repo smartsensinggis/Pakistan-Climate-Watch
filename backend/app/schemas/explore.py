@@ -1,4 +1,4 @@
-﻿"""Schemas for Explore API."""
+"""Schemas for Explore API."""
 
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ class TimeSeriesResponse(BaseModel):
     # Enhanced response fields
     climatology: Optional[List[ClimatologyPoint]] = Field(
         default=None,
-        description="Historical averages by day-of-year or month (baseline: 1991-2020)"
+        description="Historical averages by day-of-year or month (baseline: 1980-2020)"
     )
     moving_average: Optional[List[MovingAveragePoint]] = Field(
         default=None,
@@ -77,6 +77,6 @@ class TimeSeriesResponse(BaseModel):
     )
     baseline_period: Optional[str] = Field(
         default=None,
-        description="Baseline period used for climatology (e.g., '1991-2020')"
+        description="Baseline period used for climatology (e.g., '1980-2020')"
     )
 
