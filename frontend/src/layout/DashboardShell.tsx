@@ -2,18 +2,16 @@ import { ReactNode, useState } from "react";
 import { NavLink } from "react-router-dom";
 import {
   BarChart3,
+  Compass,
   ChevronLeft,
-  ChevronRight,
   Database,
   Home,
   Menu,
-  Moon,
   Map,
-  Sun,
   TrendingUp,
   Clock,
 } from "lucide-react";
-import { useTheme } from "../hooks/useTheme";
+import { ClimateGlobeBackdrop } from "../components/common/ClimateGlobeBackdrop";
 
 type Props = {
   children?: ReactNode;
@@ -23,7 +21,8 @@ type Props = {
 };
 
 const NAV_LINKS = [
-  { label: "Overview", path: "/", icon: Home, disabled: false },
+  { label: "Home", path: "/", icon: Home, disabled: false },
+  { label: "Overview", path: "/overview", icon: Compass, disabled: false },
   { label: "Spatial", path: "/spatial", icon: Map, disabled: false },
   { label: "Monitoring", path: "/monitoring", icon: BarChart3, disabled: false },
   { label: "Analytics", path: "/analytics", icon: TrendingUp, disabled: false },
@@ -36,7 +35,6 @@ export const DashboardShell = ({
   workspace,
   pageTitle = "Overview",
 }: Props) => {
-  const { theme, toggleTheme } = useTheme();
   const [navOpen, setNavOpen] = useState(false);
 
   const renderedContent =
@@ -49,51 +47,69 @@ export const DashboardShell = ({
     ) : null);
 
   return (
-    <div className="min-h-screen font-sans text-gray-900 dark:text-slate-100">
-      <header className="h-14 border-b border-gray-200/70 bg-white/70 backdrop-blur-md px-6 sticky top-0 z-10 dark:bg-slate-900/55 dark:border-slate-800/70">
-        <div className="grid h-full w-full grid-cols-3 items-center">
-          {/* Left: current page */}
-          <div className="min-w-0 justify-self-start flex items-center gap-3">
+    <div className="relative isolate min-h-screen font-sans text-gray-900">
+      <ClimateGlobeBackdrop />
+      <header className="sticky top-0 z-20 h-16 border-b border-teal-900/15 bg-[#e9eee4]/95 px-4 shadow-sm backdrop-blur-xl sm:px-6">
+        <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-4">
+          <NavLink to="/" className="flex shrink-0 items-center gap-2.5" aria-label="Pakistan Climate Watch home">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-teal-700 to-cyan-800 text-white shadow-card">
+              <Clock className="h-4.5 w-4.5" />
+            </span>
+            <span className="leading-none">
+              <span className="block text-[9px] font-bold tracking-[0.2em] text-gray-500">PAKISTAN</span>
+              <span className="mt-1 block whitespace-nowrap font-display text-[12px] font-extrabold tracking-[0.1em] text-gray-900">
+                CLIMATE WATCH
+              </span>
+            </span>
+          </NavLink>
+
+          <h1 className="sr-only">{pageTitle}</h1>
+
+          <nav aria-label="Main navigation" className="hidden items-center gap-1 lg:flex">
+            {NAV_LINKS.filter(({ path }) => path !== "/").map(({ label, path }) => (
+              <NavLink
+                key={label}
+                to={path}
+                end={path === "/"}
+                className={({ isActive }) =>
+                  [
+                    "rounded-full px-3 py-2 text-[13px] font-semibold transition-colors",
+                    isActive
+                      ? "bg-teal-800 text-white shadow-sm"
+                        : "text-gray-700 hover:bg-teal-100 hover:text-teal-950",
+                  ].join(" ")
+                }
+              >
+                {label}
+              </NavLink>
+            ))}
+          </nav>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <NavLink
+              to="/"
+              end
+              aria-label="Go to Home"
+              className={({ isActive }) =>
+                [
+                  "inline-flex h-9 items-center gap-2 rounded-xl border px-3 text-sm font-semibold transition-colors",
+                  isActive
+                    ? "border-teal-800 bg-teal-800 text-white shadow-sm"
+                    : "border-teal-900/15 bg-white/70 text-teal-900 hover:bg-teal-50",
+                ].join(" ")
+              }
+            >
+              <Home className="h-4 w-4" />
+              <span className="hidden sm:inline">Home</span>
+            </NavLink>
             <button
               type="button"
               onClick={() => setNavOpen(true)}
               aria-label="Open navigation menu"
-              className="w-9 h-9 flex items-center justify-center rounded-lg border border-gray-300/70 bg-white/60 text-gray-700 hover:bg-white/90 dark:border-slate-700/70 dark:text-slate-100 dark:bg-slate-900/40 dark:hover:bg-slate-800/60 transition-colors"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-teal-900/15 bg-white text-teal-900 transition-colors hover:bg-teal-50 lg:hidden"
             >
-              <Menu className="w-4.5 h-4.5" />
+              <Menu className="h-4 w-4" />
             </button>
-            <h1 className="ui-page-title truncate">{pageTitle}</h1>
-          </div>
-
-          {/* Center: brand */}
-          <div className="justify-self-center">
-          <div className="flex items-center gap-2">
-              <div className="w-8 h-8 bg-gradient-to-br from-primary-600 to-sky-600 rounded-lg flex items-center justify-center text-white shadow-card">
-              <Clock className="w-4.5 h-4.5" />
-              </div>
-              <div className="leading-none">
-                <div className="text-[10px] font-semibold tracking-[0.18em] text-gray-500 dark:text-slate-400">
-                  PAKISTAN
-                </div>
-                <div className="font-display text-[13px] font-extrabold tracking-[0.12em] text-gray-900 dark:text-slate-50">
-                  <span className="bg-gradient-to-r from-primary-600 via-sky-500 to-primary-600 bg-clip-text text-transparent">
-                    CLIMATE WATCH
-                  </span>
-                </div>
-              </div>
-            </div>
-        </div>
-
-          {/* Right: actions */}
-          <div className="flex items-center gap-3 justify-self-end">
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label="Toggle color mode"
-              className="w-8 h-8 flex items-center justify-center rounded-lg border border-gray-300/70 bg-white/60 text-gray-700 hover:bg-white/90 dark:border-slate-700/70 dark:text-slate-100 dark:bg-slate-900/40 dark:hover:bg-slate-800/60 transition-colors"
-          >
-              {theme === "dark" ? <Sun className="w-4.5 h-4.5" /> : <Moon className="w-4.5 h-4.5" />}
-          </button>
           </div>
         </div>
       </header>
@@ -110,19 +126,19 @@ export const DashboardShell = ({
         <aside
             role="dialog"
             aria-modal="true"
-            className="absolute left-0 top-0 h-full w-[280px] border-r border-gray-200/70 bg-white/80 p-4 shadow-card backdrop-blur-md dark:border-slate-800/70 dark:bg-slate-900/70"
+            className="absolute left-0 top-0 h-full w-[280px] border-r border-teal-900/10 bg-white/95 p-4 shadow-card backdrop-blur-md"
         >
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-slate-400">
+              <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
                 Navigation
               </span>
             <button
               type="button"
                 onClick={() => setNavOpen(false)}
                 aria-label="Close navigation menu"
-                className="w-9 h-9 flex items-center justify-center rounded-lg border border-gray-200/70 bg-white/60 dark:border-slate-700/70 dark:bg-slate-900/30 hover:bg-white/90 dark:hover:bg-slate-800/60 transition-colors"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-teal-900/10 bg-white transition-colors hover:bg-teal-50"
             >
-                <ChevronLeft className="w-4 h-4 text-gray-600 dark:text-slate-200" />
+                <ChevronLeft className="h-4 w-4 text-gray-600" />
             </button>
           </div>
 
@@ -132,7 +148,7 @@ export const DashboardShell = ({
                 <button
                   key={label}
                   type="button"
-                    className="w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium text-gray-300 dark:text-slate-600 cursor-not-allowed"
+                    className="flex w-full cursor-not-allowed items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-gray-300"
                   disabled
                 >
                   <Icon className="w-4 h-4" />
@@ -142,13 +158,14 @@ export const DashboardShell = ({
                 <NavLink
                   key={label}
                   to={path}
+                    end={path === "/"}
                     onClick={() => setNavOpen(false)}
                   className={({ isActive }) =>
                     [
-                        "w-full flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium transition-colors",
+                        "flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors",
                       isActive
-                        ? "bg-gray-100 text-gray-900 dark:bg-slate-800 dark:text-white"
-                          : "text-gray-700 hover:bg-gray-50 dark:text-slate-200 dark:hover:bg-slate-800/70",
+                        ? "bg-teal-50 text-teal-900"
+                          : "text-gray-700 hover:bg-teal-50",
                     ].join(" ")
                   }
                 >
@@ -162,10 +179,9 @@ export const DashboardShell = ({
         </div>
       )}
 
-      <main className="p-4 space-y-4 bg-transparent">
+      <main className="relative z-10 space-y-4 bg-transparent p-4">
           {renderedContent}
         </main>
     </div>
   );
 };
-

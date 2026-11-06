@@ -37,6 +37,21 @@ type TabId =
   | "correlation"
   | "seasonal"
   | "export";
+
+const ANALYSIS_SECTIONS: {
+  id: TabId;
+  label: string;
+  description: string;
+}[] = [
+  { id: "timeseries", label: "Time-series", description: "Track one climate measure over time." },
+  { id: "compare", label: "Compare", description: "Compare patterns across districts." },
+  { id: "temporal", label: "Temporal", description: "Compare two time periods." },
+  { id: "rankings", label: "Rankings", description: "Find districts with the highest or lowest values." },
+  { id: "correlation", label: "Correlation", description: "Explore how two climate measures relate." },
+  { id: "seasonal", label: "Seasonal", description: "See how conditions vary through the year." },
+  { id: "export", label: "Export", description: "Prepare selected data for download." },
+];
+
 type RangePreset = "1y" | "5y" | "10y" | "all";
 
 type AnalyticsVariable = {
@@ -252,6 +267,7 @@ const TabBar = ({
 export const AnalyticsPage = () => {
   const explore = useExploreState();
   const [activeTab, setActiveTab] = useState<TabId>("timeseries");
+  const scrollToAnalysisRef = useRef(false);
   const [viewMode, setViewMode] = useState<"graph" | "map">("graph");
   const [mapDate, setMapDate] = useState<string>("");
   const [rangePreset, setRangePreset] = useState<RangePreset>("1y");
@@ -1187,36 +1203,72 @@ export const AnalyticsPage = () => {
     }
   };
 
+  const selectAnalysisSection = (tabId: TabId) => {
+    const scrollToSection = () => {
+      document.getElementById(`analytics-section-${tabId}`)?.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        block: "start",
+      });
+    };
+
+    if (tabId === activeTab) {
+      scrollToSection();
+      return;
+    }
+    scrollToAnalysisRef.current = true;
+    setActiveTab(tabId);
+  };
+
+  useEffect(() => {
+    if (!scrollToAnalysisRef.current) return;
+    scrollToAnalysisRef.current = false;
+    document.getElementById(`analytics-section-${activeTab}`)?.scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      block: "start",
+    });
+  }, [activeTab]);
+
   return (
     <DashboardShell pageTitle="Analytics">
       <div className="analytics-page">
-        <section className="module-card">
-          <header className="module-card__header analytics-header">
-            <div>
-              <p className="module-card__eyebrow">Deep analysis</p>
-              <h3>Time-series, comparisons, and rankings</h3>
-            </div>
-            <div className="analytics-tabs">
-              {[
-                { id: "timeseries", label: "Time-series" },
-                { id: "compare", label: "Compare" },
-                { id: "temporal", label: "Temporal" },
-                { id: "rankings", label: "Rankings" },
-                { id: "correlation", label: "Correlation" },
-                { id: "seasonal", label: "Seasonal" },
-                { id: "export", label: "Export" },
-              ].map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  className={`chip ${activeTab === tab.id ? "chip--active" : ""}`}
-                  onClick={() => setActiveTab(tab.id as TabId)}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          </header>
+        <section className="analytics-intro module-card">
+          <p className="module-card__eyebrow">Climate analytics · Pakistan</p>
+          <h2>Explore climate patterns with confidence</h2>
+          <p className="analytics-intro__description">
+            Choose an analysis to understand how climate conditions change over time, differ between districts, and relate to one another.
+            Start with a location and climate measure, then use the results to explore a more focused question.
+          </p>
+          <div className="analytics-intro__steps" aria-label="How to use analytics">
+            <span><b>1</b> Choose an analysis</span>
+            <span><b>2</b> Select places or measures</span>
+            <span><b>3</b> Explore the results</span>
+          </div>
+        </section>
+
+        <nav className="analytics-section-nav" aria-label="Choose an analysis">
+          {ANALYSIS_SECTIONS.map((tab, index) => (
+            <button
+              key={tab.id}
+              type="button"
+              className={`analytics-section-nav__item${activeTab === tab.id ? " analytics-section-nav__item--active" : ""}`}
+              onClick={() => selectAnalysisSection(tab.id)}
+              aria-current={activeTab === tab.id ? "step" : undefined}
+            >
+              <span className="analytics-section-nav__number">{String(index + 1).padStart(2, "0")}</span>
+              <span className="analytics-section-nav__text">
+                <strong>{tab.label}</strong>
+                <span>{tab.description}</span>
+              </span>
+              <span className="analytics-section-nav__arrow" aria-hidden="true">→</span>
+            </button>
+          ))}
+        </nav>
+
+        <section className="module-card analytics-range-panel" aria-label="Analysis time range">
+          <div>
+            <p className="module-card__eyebrow">Time range</p>
+            <p className="analytics-range-panel__hint">Choose how much historical data to include.</p>
+          </div>
           <div className="analytics-range">
             {activeTab !== "rankings" &&
               activeTab !== "temporal" &&
@@ -1234,7 +1286,7 @@ export const AnalyticsPage = () => {
         </section>
 
         {activeTab === "timeseries" && (
-          <section className="module-card analytics-card">
+          <section id="analytics-section-timeseries" className="module-card analytics-card analytics-section" tabIndex={-1}>
             <div className="dashboard-filters analytics-filters">
               <div className="dashboard-filters__group">
                 <span className="dashboard-filters__label">Province</span>
@@ -1398,7 +1450,7 @@ export const AnalyticsPage = () => {
         )}
 
         {activeTab === "compare" && (
-          <section className="module-card analytics-card">
+          <section id="analytics-section-compare" className="module-card analytics-card analytics-section" tabIndex={-1}>
             <div className="dashboard-filters analytics-filters">
               <div className="dashboard-filters__group">
                 <span className="dashboard-filters__label">Province</span>
@@ -1542,7 +1594,7 @@ export const AnalyticsPage = () => {
 
         {activeTab === "temporal" && (
           <>
-            <section className="module-card analytics-card">
+            <section id="analytics-section-temporal" className="module-card analytics-card analytics-section" tabIndex={-1}>
               <header className="module-card__header">
                 <div>
                   <p className="module-card__eyebrow">Temporal</p>
@@ -2014,7 +2066,7 @@ export const AnalyticsPage = () => {
         )}
 
         {activeTab === "rankings" && (
-          <section className="module-card analytics-card">
+          <section id="analytics-section-rankings" className="module-card analytics-card analytics-section" tabIndex={-1}>
             <div className="dashboard-filters analytics-filters">
               <div className="dashboard-filters__group">
                 <span className="dashboard-filters__label">Province</span>
@@ -2099,7 +2151,7 @@ export const AnalyticsPage = () => {
         )}
 
         {activeTab === "correlation" && (
-          <section className="module-card analytics-card">
+          <section id="analytics-section-correlation" className="module-card analytics-card analytics-section" tabIndex={-1}>
             <div className="dashboard-filters analytics-filters">
               <div className="dashboard-filters__group">
                 <span className="dashboard-filters__label">Province</span>
@@ -2273,7 +2325,7 @@ export const AnalyticsPage = () => {
         )}
 
         {activeTab === "seasonal" && (
-          <section className="module-card analytics-card">
+          <section id="analytics-section-seasonal" className="module-card analytics-card analytics-section" tabIndex={-1}>
             <div className="dashboard-filters analytics-filters">
               <div className="dashboard-filters__group">
                 <span className="dashboard-filters__label">Province</span>
@@ -2364,7 +2416,7 @@ export const AnalyticsPage = () => {
         )}
 
         {activeTab === "export" && (
-          <section className="module-card analytics-card">
+          <section id="analytics-section-export" className="module-card analytics-card analytics-section" tabIndex={-1}>
             <div className="dashboard-filters analytics-filters">
               <div className="dashboard-filters__group">
                 <span className="dashboard-filters__label">Province</span>

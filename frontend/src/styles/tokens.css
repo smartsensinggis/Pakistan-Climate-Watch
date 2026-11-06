@@ -4,40 +4,43 @@
   --font-display: "Space Grotesk", "Plus Jakarta Sans", "Roboto", system-ui, -apple-system,
     BlinkMacSystemFont, "Segoe UI", sans-serif;
 
-  --color-text-inverse: #f8fafc;
+  --color-text-inverse: #fffdf7;
 
   /* LIGHT PALETTE */
-  --color-bg-canvas: #f8fafc;
-  --color-bg-layer: #ffffff;
-  --color-bg-card: #ffffff;
-  --color-bg-panel: #ffffff;
-  --color-bg-muted: #f1f5f9;
-  --color-bg-soft: #f8fafc;
+  --color-bg-canvas: #e2ece7;
+  --color-bg-layer: #eaf1ec;
+  --color-bg-card: #f4f1e6;
+  --color-bg-panel: #e8f0eb;
+  --color-bg-muted: #d0e3da;
+  --color-bg-soft: #e4eee8;
 
-  --color-text-primary: #0f172a;
-  --color-text-secondary: #64748b;
-  --color-text-muted: #94a3b8;
+  --color-text-primary: #17373d;
+  --color-text-secondary: #47686b;
+  --color-text-muted: #658082;
 
-  --color-accent-primary: #14b8a6;
-  --color-accent-secondary: #0ea5e9;
-  --color-accent-teal: #0d9488;
-  --color-accent-warn: #f97316;
+  --color-accent-primary: #0e6d66;
+  --color-accent-secondary: #2f718a;
+  --color-accent-teal: #168f80;
+  --color-accent-warn: #c56b4e;
 
-  --color-border: rgba(15, 23, 42, 0.08);
-  --color-border-strong: rgba(15, 23, 42, 0.18);
+  --color-border: rgba(23, 55, 61, 0.16);
+  --color-border-strong: rgba(23, 55, 61, 0.28);
 
-  --color-shell-bg: radial-gradient(circle at 20% 0%, #f8fafc 0%, #e2e8f0 55%, #cbd5f5 100%);
-  --color-sidebar-bg: #ffffff;
-  --color-sidebar-border: rgba(15, 23, 42, 0.08);
+  --color-shell-bg:
+    radial-gradient(ellipse at 85% 12%, rgba(63, 148, 132, 0.22), transparent 38%),
+    radial-gradient(ellipse at 12% 78%, rgba(210, 150, 103, 0.16), transparent 38%),
+    linear-gradient(135deg, #dfeae4 0%, #e8ece5 48%, #e1eaed 100%);
+  --color-sidebar-bg: #e8eee5;
+  --color-sidebar-border: rgba(21, 53, 58, 0.15);
   --color-sidebar-text: var(--color-text-primary);
 
-  --gradient-accent: linear-gradient(120deg, #06b6d4 0%, #0ea5e9 50%, #14b8a6 100%);
-  --gradient-warm: linear-gradient(120deg, #f97316 0%, #fb7185 100%);
+  --gradient-accent: linear-gradient(120deg, #0e6d66 0%, #2f718a 100%);
+  --gradient-warm: linear-gradient(120deg, #c56b4e 0%, #d99a52 100%);
 
-  --shadow-card: 0 1px 3px rgb(15 23 42 / 0.08), 0 1px 2px -1px rgb(15 23 42 / 0.04);
-  --shadow-card-soft: 0 4px 12px rgb(15 23 42 / 0.08);
-  --shadow-border-glow: 0 0 30px rgb(20 184 166 / 0.25);
-  --shadow-soft-sm: 0 2px 8px rgb(15 23 42 / 0.1);
+  --shadow-card: 0 2px 5px rgb(21 53 58 / 0.08), 0 12px 28px rgb(21 53 58 / 0.1);
+  --shadow-card-soft: 0 8px 24px rgb(21 53 58 / 0.13);
+  --shadow-border-glow: 0 0 30px rgb(22 143 128 / 0.24);
+  --shadow-soft-sm: 0 3px 12px rgb(21 53 58 / 0.14);
 
   --radius-card: 16px;
   --radius-pill: 999px;
@@ -55,43 +58,6 @@
   --space-10: 72px;
 }
 
-html.theme-dark {
-  --color-text-inverse: #0b0f17;
-  --color-bg-canvas: #070b13;
-  --color-bg-layer: #0c121f;
-  --color-bg-card: #131c2b;
-  --color-bg-panel: #192437;
-  --color-bg-muted: #1f2a3f;
-  --color-bg-soft: #0e1626;
-
-  --color-text-primary: #f5f7fb;
-  --color-text-secondary: #9ca8c1;
-  --color-text-muted: #6d7a94;
-
-  --color-accent-primary: #37d3c6;
-  --color-accent-secondary: #4fb2ff;
-  --color-accent-teal: #37d3c6;
-  --color-accent-warn: #f8c24e;
-
-  --color-border: rgba(255, 255, 255, 0.07);
-  --color-border-strong: rgba(255, 255, 255, 0.14);
-  --color-shell-bg: radial-gradient(circle at 20% 0%, #0e1626 0%, #080b13 55%, #05070c 100%);
-  --color-sidebar-bg: #0e1524;
-  --color-sidebar-border: rgba(255, 255, 255, 0.05);
-  --color-sidebar-text: var(--color-text-primary);
-
-  --gradient-accent: linear-gradient(120deg, #27dfc9 0%, #3a8cff 100%);
-  --gradient-warm: linear-gradient(120deg, #ff9c4a 0%, #ff6257 100%);
-
-  --shadow-card: 0 25px 50px rgb(2 6 23 / 0.75);
-  --shadow-card-soft: 0 18px 35px rgb(0 0 0 / 0.45);
-  --shadow-border-glow: 0 0 30px rgb(55 211 198 / 0.25);
-  --shadow-soft-sm: 0 10px 25px rgb(2 6 23 / 0.4);
-
-  --radius-card: 20px;
-  --radius-panel: 26px;
-}
-
 .surface-panel {
   background: var(--color-bg-panel);
   border-radius: var(--radius-panel);
@@ -104,4 +70,3 @@ html.theme-dark {
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-border-glow);
 }
-

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { differenceInCalendarDays, format, startOfMonth, subDays } from "date-fns";
 import {
   Bar,
@@ -14,16 +13,13 @@ import {
 } from "recharts";
 import {
   AlertTriangle,
-  BarChart3,
   Check,
   ChevronDown,
   Database,
   Droplet,
   Leaf,
-  Map as MapIcon,
   MapPin,
   ThermometerSun,
-  TrendingUp,
   X,
 } from "lucide-react";
 import { ChartXAxisTick } from "../../components/charts/ChartXAxisTick";
@@ -147,75 +143,6 @@ const weeklyAggregate = (
   }
   
   return out.sort((a, b) => a.date.localeCompare(b.date));
-};
-
-const DisabledLink = ({
-  to,
-  children,
-}: {
-  to: string;
-  children: React.ReactNode;
-}) => (
-  <a
-    href={to}
-    onClick={(e) => e.preventDefault()}
-    aria-disabled="true"
-    className="text-gray-400 dark:text-slate-500 cursor-not-allowed"
-    title="Coming soon"
-  >
-    {children}
-  </a>
-);
-
-const QuickActionCard = ({
-  title,
-  description,
-  icon: Icon,
-  to,
-  disabled,
-}: {
-  title: string;
-  description: string;
-  icon: React.ComponentType<{ className?: string }>;
-  to: string;
-  disabled?: boolean;
-}) => {
-  const base =
-    "group relative rounded-2xl border border-slate-200 bg-white p-4 shadow-card transition-colors dark:border-slate-800 dark:bg-slate-950/40";
-
-  const content = (
-    <div className={base}>
-      <div className="flex items-start justify-between gap-3">
-        <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-          <Icon className="h-4 w-4" />
-        </span>
-        <span className="text-xs font-semibold text-slate-400 group-hover:text-slate-500 dark:text-slate-500 dark:group-hover:text-slate-400">
-          {disabled ? "Coming soon" : "Open"}
-        </span>
-      </div>
-
-      <div className="mt-3">
-        <p className="font-display text-sm font-semibold tracking-tight text-gray-900 dark:text-slate-50">
-          {title}
-        </p>
-        <p className="mt-1 ui-subtle">{description}</p>
-      </div>
-    </div>
-  );
-
-  if (disabled) {
-    return (
-      <DisabledLink to={to}>
-        <div className="opacity-75">{content}</div>
-      </DisabledLink>
-    );
-  }
-
-  return (
-    <Link to={to} className="block">
-      <div className="hover:shadow-card-hover">{content}</div>
-    </Link>
-  );
 };
 
 export const OverviewPage = () => {
@@ -731,7 +658,7 @@ export const OverviewPage = () => {
               return (
                 <div
                   key={kpi.key}
-                  className="relative overflow-hidden rounded-2xl border border-slate-200/70 bg-white p-4 shadow-[0_1px_0_rgba(15,23,42,0.04)] dark:border-slate-800/70 dark:bg-slate-950/40"
+                  className="page-globe-card relative overflow-hidden rounded-2xl border border-teal-900/10 bg-white/80 p-4 shadow-[0_1px_0_rgba(15,23,42,0.04)] backdrop-blur-sm"
                 >
                   <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-primary-500/[0.06] via-transparent to-transparent dark:from-primary-500/[0.10]" />
 
@@ -798,7 +725,7 @@ export const OverviewPage = () => {
         {/* 60/40 GRID */}
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
           {/* LEFT: TRENDS */}
-          <section className="rounded-3xl border border-gray-200/70 bg-white/70 p-4 shadow-card backdrop-blur-sm dark:border-slate-800/70 dark:bg-slate-900/45">
+          <section className="page-globe-card rounded-3xl border border-teal-900/10 bg-white/75 p-4 shadow-card backdrop-blur-sm">
             <header className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="ui-kicker">Climate trends</p>
@@ -964,7 +891,7 @@ export const OverviewPage = () => {
 
           {/* RIGHT: SIGNALS */}
           <aside className="space-y-4">
-            <section className="rounded-3xl border border-gray-200/70 bg-white/70 p-4 shadow-card backdrop-blur-sm dark:border-slate-800/70 dark:bg-slate-900/45">
+            <section className="page-globe-card rounded-3xl border border-teal-900/10 bg-white/75 p-4 shadow-card backdrop-blur-sm">
               <header>
                 <p className="ui-kicker">Signals</p>
                 <p className="ui-subtle mt-1">Compact drought + vegetation indicators.</p>
@@ -1097,40 +1024,9 @@ export const OverviewPage = () => {
           </aside>
         </div>
 
-        {/* NEXT ACTIONS */}
-        <section className="rounded-3xl border border-gray-200/70 bg-white/70 p-4 shadow-card backdrop-blur-sm dark:border-slate-800/70 dark:bg-slate-900/45">
-          <header>
-            <p className="ui-kicker">Next actions</p>
-            <p className="ui-subtle mt-1">Jump to maps, analysis, or dataset pages.</p>
-          </header>
-
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <QuickActionCard title="Spatial" description="View districts on the map." icon={MapIcon} to="/spatial" />
-            <QuickActionCard
-              title="Monitoring"
-              description="Track live alerts and trends."
-              icon={BarChart3}
-              to="/monitoring"
-            />
-            <QuickActionCard
-              title="Analytics"
-              description="Compare districts and trends."
-              icon={TrendingUp}
-              to="/analytics"
-            />
-            <QuickActionCard
-              title="Data"
-              description="Check dataset status and freshness."
-              icon={Database}
-              to="/dashboard"
-              disabled
-            />
-          </div>
-        </section>
       </div>
     </DashboardShell>
   );
 };
 
 export default OverviewPage;
-

@@ -18,7 +18,12 @@ import { useDashboardStore } from "../../state/dashboardStore";
 import { fetchTimeSeries } from "../../services/exploreApi";
 import type { TimeSeriesPoint } from "../../types/timeseries";
 import type { ClimateIndexOption, VariableOption } from "../../types/timeseries";
-import { SpatialModule } from "../../components/dashboard/SpatialModule";
+import { getSpatialLegend, SpatialModule } from "../../components/dashboard/SpatialModule";
+import type {
+  SpatialLegend,
+  SpatialVectorExportData,
+} from "../../components/dashboard/SpatialModule";
+import type { FeatureCollection as GeoJSONFeatureCollection } from "geojson";
 import "./SpatialPage.css";
 
 const VARIABLE_FALLBACK = "spi3";
@@ -41,12 +46,304 @@ const toIsoDate = (value?: string) => {
   return parsed.toISOString().split("T")[0];
 };
 
+const concatenateBytes = (...chunks: Uint8Array[]) => {
+  const result = new Uint8Array(chunks.reduce((length, chunk) => length + chunk.length, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return result;
+};
+
+const pdfSafeText = (value: string) =>
+  value
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/²/g, "2")
+    .replace(/°/g, " deg ")
+    .replace(/≤/g, "<=")
+    .replace(/≥/g, ">=")
+    .replace(/[^\x20-\x7e]/g, "")
+    .replace(/[\\()]/g, "\\$&");
+
+const pdfColor = (color: string) => {
+  const hexMatch = color.match(/^#([0-9a-f]{6})$/i);
+  const rgbMatch = color.match(
+    /^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i,
+  );
+  const components = hexMatch
+    ? [
+        Number.parseInt(hexMatch[1].slice(0, 2), 16),
+        Number.parseInt(hexMatch[1].slice(2, 4), 16),
+        Number.parseInt(hexMatch[1].slice(4, 6), 16),
+      ]
+    : rgbMatch
+      ? [Number(rgbMatch[1]), Number(rgbMatch[2]), Number(rgbMatch[3])]
+      : [148, 163, 184];
+  return components.map((value) => (value / 255).toFixed(3)).join(" ");
+};
+
+const featurePolygons = (feature: GeoJSONFeatureCollection["features"][number]) => {
+  const geometry = feature.geometry;
+  if (!geometry) return [];
+  if (geometry.type === "Polygon") return [geometry.coordinates];
+  if (geometry.type === "MultiPolygon") return geometry.coordinates;
+  return [];
+};
+
+type VectorPdfDetails = {
+  data: SpatialVectorExportData;
+  map: MapLibreMap;
+  title: string;
+  subtitle: string;
+  legendTitle: string;
+  legend: SpatialLegend;
+};
+
+const createVectorMapPdf = (details: VectorPdfDetails): Blob => {
+  const pageWidth = 595.28;
+  const pageHeight = 841.89;
+  const margin = 36;
+  const mapFrame = { x: 38, y: 145, width: pageWidth - 76, height: 610 };
+  const region = details.data.selectedRegion;
+  const allFeatures = details.data.featureCollection.features.filter((feature) => {
+    if (!featurePolygons(feature).length) return false;
+    if (!region) return true;
+    const properties = feature.properties ?? {};
+    return region.level === "district"
+      ? String(properties.district_id ?? "") === region.code
+      : String(properties.province_id ?? "") === region.code;
+  });
+
+  if (!allFeatures.length) {
+    throw new Error("No vector boundary geometry is available for the selected map area.");
+  }
+
+  const projectedFeatures = allFeatures.map((feature) => ({
+    feature,
+    polygons: featurePolygons(feature).map((polygon) =>
+      polygon.map((ring) =>
+        ring.map((position) => details.map.project([position[0], position[1]])),
+      ),
+    ),
+  }));
+  const projectedPoints = projectedFeatures.flatMap(({ polygons }) =>
+    polygons.flatMap((polygon) => polygon.flat()),
+  );
+  const projectedBounds = projectedPoints.reduce(
+    (bounds, point) => ({
+      minX: Math.min(bounds.minX, point.x),
+      minY: Math.min(bounds.minY, point.y),
+      maxX: Math.max(bounds.maxX, point.x),
+      maxY: Math.max(bounds.maxY, point.y),
+    }),
+    {
+      minX: Number.POSITIVE_INFINITY,
+      minY: Number.POSITIVE_INFINITY,
+      maxX: Number.NEGATIVE_INFINITY,
+      maxY: Number.NEGATIVE_INFINITY,
+    },
+  );
+  const projectedWidth = Math.max(1, projectedBounds.maxX - projectedBounds.minX);
+  const projectedHeight = Math.max(1, projectedBounds.maxY - projectedBounds.minY);
+  const mapPadding = 18;
+  const mapScale = Math.min(
+    (mapFrame.width - mapPadding * 2) / projectedWidth,
+    (mapFrame.height - mapPadding * 2) / projectedHeight,
+  );
+  const mapWidth = projectedWidth * mapScale;
+  const mapHeight = projectedHeight * mapScale;
+  const mapOffsetX = mapFrame.x + (mapFrame.width - mapWidth) / 2;
+  const mapOffsetY = mapFrame.y + (mapFrame.height - mapHeight) / 2;
+  const projectPosition = (point: { x: number; y: number }) => ({
+    x: mapOffsetX + (point.x - projectedBounds.minX) * mapScale,
+    y: mapOffsetY + mapHeight - (point.y - projectedBounds.minY) * mapScale,
+  });
+
+  const commands: string[] = [];
+  const addText = (
+    text: string,
+    x: number,
+    y: number,
+    size: number,
+    color: string,
+    font = "F1",
+  ) => {
+    commands.push(
+      `BT /${font} ${size.toFixed(2)} Tf ${pdfColor(color)} rg ${x.toFixed(2)} ${y.toFixed(2)} Td (${pdfSafeText(text)}) Tj ET`,
+    );
+  };
+  const rect = (
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    fill: string,
+    stroke?: string,
+  ) => {
+    commands.push(
+      `${pdfColor(fill)} rg ${stroke ? `${pdfColor(stroke)} RG 0.6 w` : ""} ${x.toFixed(2)} ${y.toFixed(2)} ${width.toFixed(2)} ${height.toFixed(2)} re ${stroke ? "B" : "f"}`,
+    );
+  };
+
+  rect(mapFrame.x, mapFrame.y, mapFrame.width, mapFrame.height, "#ffffff", "#cbd5e1");
+  commands.push(
+    `q ${mapFrame.x} ${mapFrame.y} ${mapFrame.width} ${mapFrame.height} re W n`,
+  );
+  for (const { feature, polygons } of projectedFeatures) {
+    const properties = feature.properties ?? {};
+    const isSelected = Boolean(region);
+    const strokeColor = isSelected ? "#e65100" : "#64748b";
+    commands.push(
+      `${pdfColor(String(properties.metric_color ?? "#e2e8f0"))} rg ${pdfColor(strokeColor)} RG ${(isSelected ? 1.8 : 0.55).toFixed(2)} w 1 J 1 j`,
+    );
+
+    for (const polygon of polygons) {
+      let hasPath = false;
+      for (const ring of polygon) {
+        if (ring.length < 4) continue;
+        const firstPoint = projectPosition(ring[0]);
+        commands.push(`${firstPoint.x.toFixed(2)} ${firstPoint.y.toFixed(2)} m`);
+        for (let index = 1; index < ring.length; index += 1) {
+          const point = projectPosition(ring[index]);
+          commands.push(`${point.x.toFixed(2)} ${point.y.toFixed(2)} l`);
+        }
+        commands.push("h");
+        hasPath = true;
+      }
+      if (hasPath) commands.push("B*");
+    }
+  }
+  commands.push("Q");
+
+  addText(details.title, margin, pageHeight - 48, 17, "#0f172a", "F2");
+  addText(details.subtitle, margin, pageHeight - 66, 9, "#475569");
+
+  const legendX = margin;
+  const legendY = 28;
+  const legendWidth = pageWidth - margin * 2;
+  const legendHeight = 98;
+  rect(legendX, legendY, legendWidth, legendHeight, "#ffffff", "#cbd5e1");
+  addText(details.legendTitle, legendX + 12, legendY + legendHeight - 18, 9, "#0f172a", "F2");
+  if (details.legend.type === "classes") {
+    const legendItems = [
+      ...details.legend.items,
+      ...(details.legend.items.some((item) => item.label.toLowerCase().includes("no data"))
+        ? []
+        : [{ color: "#334155", label: "No data" }]),
+    ];
+    const columns = Math.min(5, legendItems.length);
+    const cellWidth = (legendWidth - 24) / columns;
+    legendItems.forEach((item, index) => {
+      const column = index % columns;
+      const row = Math.floor(index / columns);
+      const x = legendX + 12 + column * cellWidth;
+      const y = legendY + legendHeight - 39 - row * 22;
+      rect(x, y - 1, 9, 9, item.color, "#94a3b8");
+      const label = item.label.length > 24 ? `${item.label.slice(0, 21)}...` : item.label;
+      addText(label, x + 13, y, 6.6, "#334155");
+    });
+  } else {
+    const barX = legendX + 14;
+    const barY = legendY + 45;
+    const barWidth = legendWidth - 28;
+    const steps = 48;
+    for (let index = 0; index < steps; index += 1) {
+      const ratio = index / (steps - 1);
+      const colorIndex = ratio < 0.5 ? 0 : 1;
+      const localRatio = ratio < 0.5 ? ratio * 2 : (ratio - 0.5) * 2;
+      const left = pdfColor(details.legend.colors[colorIndex])
+        .split(" ")
+        .map(Number);
+      const right = pdfColor(details.legend.colors[colorIndex + 1])
+        .split(" ")
+        .map(Number);
+      const color = `#${left
+        .map((component, componentIndex) =>
+          Math.round((component + (right[componentIndex] - component) * localRatio) * 255)
+            .toString(16)
+            .padStart(2, "0"),
+        )
+        .join("")}`;
+      rect(barX + (barWidth * index) / steps, barY, barWidth / steps + 0.2, 10, color);
+    }
+    addText(details.legend.min.toFixed(1), barX, barY - 13, 7, "#334155");
+    addText(
+      ((details.legend.min + details.legend.max) / 2).toFixed(1),
+      barX + barWidth / 2 - 8,
+      barY - 13,
+      7,
+      "#334155",
+    );
+    addText(details.legend.max.toFixed(1), barX + barWidth - 20, barY - 13, 7, "#334155");
+    rect(barX, legendY + 12, 9, 9, "#334155", "#94a3b8");
+    addText("No data", barX + 13, legendY + 13, 7, "#334155");
+  }
+
+  const compassX = mapFrame.x + mapFrame.width - 34;
+  const compassY = mapFrame.y + mapFrame.height - 70;
+  rect(compassX - 10, compassY - 3, 32, 58, "#ffffff", "#cbd5e1");
+  addText("N", compassX + 1, compassY + 36, 10, "#0f172a", "F2");
+  commands.push(
+    `0.047 0.463 0.451 rg ${compassX + 6} ${compassY + 6} m ${compassX - 1} ${compassY + 28} l ${compassX + 6} ${compassY + 23} l ${compassX + 13} ${compassY + 28} l h f`,
+  );
+
+  const content = new TextEncoder().encode(`${commands.join("\n")}\n`);
+  const encoder = new TextEncoder();
+  const encode = (value: string) => encoder.encode(value);
+  const objects = [
+    encode("<< /Type /Catalog /Pages 2 0 R >>"),
+    encode("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
+    encode(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>`,
+    ),
+    concatenateBytes(
+      encode(`<< /Length ${content.length} >>\nstream\n`),
+      content,
+      encode("endstream"),
+    ),
+    encode("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"),
+    encode("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>"),
+  ];
+  const parts: Uint8Array[] = [encode("%PDF-1.4\n")];
+  const offsets = [0];
+  let byteLength = parts[0].length;
+  objects.forEach((object, index) => {
+    offsets.push(byteLength);
+    const wrapped = concatenateBytes(
+      encode(`${index + 1} 0 obj\n`),
+      object,
+      encode("\nendobj\n"),
+    );
+    parts.push(wrapped);
+    byteLength += wrapped.length;
+  });
+  const crossReferenceOffset = byteLength;
+  parts.push(
+    encode(
+      [
+        "xref",
+        `0 ${objects.length + 1}`,
+        "0000000000 65535 f ",
+        ...offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n `),
+      ].join("\n") +
+        `\ntrailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${crossReferenceOffset}\n%%EOF`,
+    ),
+  );
+  const pdfBytes = concatenateBytes(...parts);
+  const pdfBuffer = new ArrayBuffer(pdfBytes.length);
+  new Uint8Array(pdfBuffer).set(pdfBytes);
+  return new Blob([pdfBuffer], { type: "application/pdf" });
+};
+
 const CommandSelect = ({
   value,
   options,
   placeholder,
   disabled,
   onChange,
+  ariaLabel,
   buttonClassName,
   menuAlign = "left",
 }: {
@@ -55,6 +352,7 @@ const CommandSelect = ({
   placeholder: string;
   disabled?: boolean;
   onChange: (value: string) => void;
+  ariaLabel?: string;
   buttonClassName?: string;
   menuAlign?: "left" | "right";
 }) => {
@@ -95,6 +393,7 @@ const CommandSelect = ({
         ].join(" ")}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-label={ariaLabel}
       >
         <span className="min-w-0 flex-1 truncate">{selected?.label ?? placeholder}</span>
         <ChevronDown className="h-4 w-4 text-slate-500 dark:text-slate-300" />
@@ -159,7 +458,8 @@ export const SpatialPage = () => {
   const [seriesLoading, setSeriesLoading] = useState(false);
   const [seriesError, setSeriesError] = useState<string>();
   const [showDensityLayer, setShowDensityLayer] = useState(false);
-  const mapInstanceRef = useRef<MapLibreMap | null>(null);
+  const vectorDataRef = useRef<SpatialVectorExportData>();
+  const mapRef = useRef<MapLibreMap | null>(null);
 
   const { selectedRegion, setSelectedRegion, setActiveProvince } = useDashboardStore((state) => ({
     selectedRegion: state.selectedRegion,
@@ -175,25 +475,67 @@ export const SpatialPage = () => {
   }, [setSelectedRegion, setActiveProvince]);
 
   const downloadMap = () => {
-    if (!mapInstanceRef.current) {
-      alert("Map not ready. Please wait for the map to load.");
+    if (!mapRef.current || !vectorDataRef.current?.featureCollection.features.length) {
+      alert("Map boundaries are still loading. Please wait and try again.");
       return;
     }
-    
-    try {
-      const regionLabel = selectedRegion?.name ?? "pakistan";
-      const safeName = regionLabel.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-      const filename = `climate-${safeName}-${variableId}-${normalizedDate || "latest"}.png`;
 
-      const canvas = mapInstanceRef.current.getCanvas();
-      const dataURL = canvas.toDataURL("image/png");
-      
+    try {
+      const exportData = vectorDataRef.current;
+      const activeRegion = exportData.selectedRegion ?? selectedRegion;
+      const regionLabel = activeRegion?.name || "Pakistan";
+      const safeName = regionLabel.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      const filename = `climate-${safeName}-${variableId}-${normalizedDate || "latest"}.pdf`;
+
+      const values = (snapshotLayer.data?.snapshots ?? [])
+        .map((snapshot) =>
+          snapshot.value === undefined || snapshot.value === null
+            ? Number.NaN
+            : Number(snapshot.value),
+        )
+        .filter(Number.isFinite);
+      const min = values.length ? Math.min(...values) : undefined;
+      const max = values.length ? Math.max(...values) : undefined;
+      const legend = getSpatialLegend(variableId, min, max, showDensityLayer);
+      const variableName = showDensityLayer
+        ? "Population density"
+        : variableMeta?.name ?? variableId.toUpperCase();
+      const title = `${variableName} of ${regionLabel}`;
+      const mapDate =
+        normalizedDate ??
+        snapshotLayer.data?.resolved_date ??
+        snapshotLayer.data?.latest_date;
+      const parsedMapDate = mapDate ? new Date(mapDate) : undefined;
+      const formattedDate =
+        parsedMapDate && !Number.isNaN(parsedMapDate.getTime())
+          ? parsedMapDate.toLocaleDateString(undefined, {
+            year: "numeric",
+            month: "long",
+            day: "numeric",
+          })
+          : "Latest available";
+      const unit = showDensityLayer ? "people/km²" : variableMeta?.unit;
+      const subtitle = [unit, formattedDate].filter(Boolean).join(" · ");
+
+      const pdf = createVectorMapPdf({
+        data: exportData,
+        map: mapRef.current,
+        title,
+        subtitle,
+        legendTitle: showDensityLayer
+          ? "Population density (people/km2)"
+          : `${variableName}${unit ? ` (${unit})` : ""}`,
+        legend,
+      });
+
+      const downloadUrl = URL.createObjectURL(pdf);
       const link = document.createElement("a");
-      link.href = dataURL;
+      link.href = downloadUrl;
       link.download = filename;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
     } catch (error) {
       console.error("Failed to download map:", error);
       alert("Failed to download map. Please try again.");
@@ -465,26 +807,34 @@ export const SpatialPage = () => {
   ];
 
   const controlsBar = (
-    <section className="-mx-4 border-b border-gray-200/70 bg-white/70 px-4 py-2 dark:border-slate-800/70 dark:bg-slate-950/40">
+    <section className="spatial-controls-bar">
       <header className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-        <div className="flex items-center gap-2">
+        <div className="spatial-controls">
+          <div className="spatial-control-group">
+            <span className="spatial-control-label">Choose a location</span>
           <div className="flex items-center gap-2 rounded-2xl border border-gray-300/70 bg-white/80 px-2 py-1 shadow-sm dark:border-slate-700/70 dark:bg-slate-950/35">
             <span className="inline-flex h-7 w-7 items-center justify-center rounded-xl bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
               <MapPin className="h-4 w-4" />
             </span>
 
-            <div className="flex items-center">
+            <div className="flex items-end">
+              <div className="spatial-location-field">
+                <span className="spatial-location-label">Province</span>
               <CommandSelect
                 value={provinceFilter}
                 options={provinceSelectOptions}
                 placeholder={explore.loading ? "Loading provinces…" : "Select province…"}
                 disabled={!provinceSelectOptions.length}
                 onChange={(val) => handleProvinceChange(val)}
+                ariaLabel="Choose a province"
                 buttonClassName="w-[170px] sm:w-[200px]"
               />
+              </div>
 
               <div className="mx-2 h-6 w-px bg-gray-200/70 dark:bg-slate-800/70" />
 
+              <div className="spatial-location-field">
+                <span className="spatial-location-label">District</span>
               <CommandSelect
                 value={districtFilter}
                 options={districtSelectOptions}
@@ -497,9 +847,11 @@ export const SpatialPage = () => {
                 }
                 disabled={!provinceFilter || !districtSelectOptions.length}
                 onChange={(val) => handleDistrictChange(val)}
+                ariaLabel="Choose a district"
                 buttonClassName="w-[200px] sm:w-[240px]"
                 menuAlign="right"
               />
+              </div>
             </div>
 
             {provinceFilter || districtFilter ? (
@@ -519,14 +871,16 @@ export const SpatialPage = () => {
               </button>
             ) : null}
           </div>
+          </div>
 
-          <div className="ml-2">
+          <div className="spatial-control-group spatial-control-group--measure">
             <label className="sr-only" htmlFor="spatial-variable">
-              Variable
+              Climate measure
             </label>
+            <span className="spatial-control-label" aria-hidden="true">Climate measure</span>
             <select
               id="spatial-variable"
-              className="h-9 rounded-xl border border-gray-300/70 bg-white/80 px-3 text-sm font-semibold text-gray-900 shadow-sm dark:border-slate-700/70 dark:bg-slate-950/35 dark:text-white"
+              className="spatial-control-select"
               value={variableId}
               onChange={(event) => setVariableId(event.target.value)}
               disabled={!spatialOptions.length}
@@ -544,30 +898,32 @@ export const SpatialPage = () => {
           <button
             type="button"
             onClick={downloadMap}
-            title="Download map as PNG"
-            className="inline-flex items-center gap-2 rounded-full bg-primary-600 px-3 py-1 text-xs font-semibold text-white hover:bg-primary-700 transition-colors shadow-sm"
+            title="Download the current map as a PDF"
+            className="spatial-download-button"
           >
             <Download className="h-3.5 w-3.5" />
-            <span>Download Map</span>
+            <span>Export map PDF</span>
           </button>
           <button
             type="button"
             onClick={() => setShowDensityLayer((v) => !v)}
-            title={showDensityLayer ? "Hide population density layer" : "Show population density layer"}
+            aria-pressed={showDensityLayer}
+            title={showDensityLayer ? "Hide population overlay" : "Show population overlay"}
             className={[
-              "inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold transition-colors",
+              "spatial-density-button",
               showDensityLayer
-                ? "bg-amber-500 text-white"
-                : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800/60 dark:text-slate-200 dark:hover:bg-slate-700/60",
+                ? "spatial-density-button--active"
+                : "",
             ].join(" ")}
           >
             <Users className="h-3.5 w-3.5" />
-            <span>Density</span>
+            <span>Population</span>
           </button>
-          <span className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 dark:bg-slate-800/60 dark:text-slate-200">
-            <span className="text-slate-500 dark:text-slate-300">Date</span>
+          <label className="spatial-date-control" htmlFor="spatial-date">
+            <span className="spatial-control-label">Data date</span>
             <input
               id="spatial-date"
+              aria-label="Choose climate data date"
               type="date"
               value={targetDate}
               onChange={(event) => {
@@ -575,9 +931,10 @@ export const SpatialPage = () => {
                 setTargetDate(value);
                 setDateMode(value ? "manual" : "auto");
               }}
-              className="bg-transparent text-xs font-semibold text-slate-900 focus:outline-none dark:text-white"
+              className="spatial-date-input"
             />
-          </span>
+            {!targetDate && <span className="spatial-date-latest">Latest</span>}
+          </label>
         </div>
       </header>
     </section>
@@ -585,6 +942,21 @@ export const SpatialPage = () => {
 
   const workspace = (
     <section className="spatial-stage">
+      <div className="spatial-help page-globe-card">
+        <div>
+          <p className="spatial-help__eyebrow">Climate map explorer</p>
+          <h2 className="spatial-help__title">Explore climate conditions by location</h2>
+          <p className="spatial-help__copy">
+            1. Choose a province, then a district. 2. Pick a climate measure and date. The map and colors update to show conditions for that area.
+          </p>
+        </div>
+        <div className="spatial-help__status">
+          <span className="spatial-help__status-label">Area shown</span>
+          <span className="spatial-help__hint">
+            <MapPin size={15} /> {selectedRegion?.name ?? "All Pakistan"}
+          </span>
+        </div>
+      </div>
       {controlsBar}
       <div className="spatial-map-shell">
         <SpatialModule
@@ -599,7 +971,12 @@ export const SpatialPage = () => {
           snapshotsLoading={snapshotLayer.loading}
           snapshotsError={snapshotLayer.error}
           showDensityLayer={showDensityLayer}
-          onMapReady={(map) => { mapInstanceRef.current = map; }}
+          onMapReady={(map) => {
+            mapRef.current = map;
+          }}
+          onVectorDataReady={(data) => {
+            vectorDataRef.current = data;
+          }}
         />
         {/* Inspector removed for cleaner full-screen map; modal handles details */}
         {modalOpen && selectedRegion?.level === "district" && (
@@ -731,4 +1108,3 @@ export const SpatialPage = () => {
 };
 
 export default SpatialPage;
-

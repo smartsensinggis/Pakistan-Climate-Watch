@@ -4,11 +4,13 @@ import { OverviewPage } from "../pages/Overview/OverviewPage";
 import { SpatialPage } from "../pages/Spatial/SpatialPage";
 import { AnalyticsPage } from "../pages/Analytics/AnalyticsPage";
 import { DataDocsPage } from "../pages/DataDocs/DataDocsPage";
+import { LandingPage } from "../pages/Landing/LandingPage";
 
 export const AppRoutes = () => (
   <BrowserRouter>
     <Routes>
-      <Route path="/" element={<OverviewPage />} />
+      <Route path="/" element={<LandingPage />} />
+      <Route path="/overview" element={<OverviewPage />} />
       <Route path="/spatial" element={<SpatialPage />} />
       <Route path="/monitoring" element={<DashboardPage />} />
       <Route path="/analytics" element={<AnalyticsPage />} />

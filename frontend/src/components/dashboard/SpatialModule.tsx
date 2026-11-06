@@ -243,8 +243,14 @@ type SpatialModuleProps = {
   onOpenModal?: (districtId: string) => void;
   showDensityLayer?: boolean;
   onMapReady?: (map: maplibregl.Map) => void;
+  onVectorDataReady?: (data: SpatialVectorExportData | undefined) => void;
   selectedProvinceId?: string;
   selectedDistrictId?: string;
+};
+
+export type SpatialVectorExportData = {
+  featureCollection: GeoJSONFeatureCollection;
+  selectedRegion?: SelectedRegion;
 };
 
 /**
@@ -263,6 +269,102 @@ const colorForDensity = (density: number): { color: string; label: string } => {
   return { color: "#1e3a8a", label: "Extreme (>3k)" };
 };
 
+export type SpatialLegend =
+  | { type: "classes"; items: Array<{ color: string; label: string }> }
+  | {
+      type: "gradient";
+      min: number;
+      max: number;
+      colors: [string, string, string];
+    };
+
+export const getSpatialLegend = (
+  variableId: string,
+  min: number | undefined,
+  max: number | undefined,
+  showDensityLayer: boolean,
+): SpatialLegend => {
+  if (showDensityLayer) {
+    return {
+      type: "classes",
+      items: [
+        { color: "#f1f5f9", label: "Very low (<50)" },
+        { color: "#bfdbfe", label: "Low (50-150)" },
+        { color: "#60a5fa", label: "Moderate (150-300)" },
+        { color: "#3b82f6", label: "Medium (300-500)" },
+        { color: "#2563eb", label: "High (500-1k)" },
+        { color: "#1d4ed8", label: "Very high (1k-3k)" },
+        { color: "#1e3a8a", label: "Extreme (>3k)" },
+      ],
+    };
+  }
+
+  if (variableId.startsWith("spi") || variableId.startsWith("spei")) {
+    return {
+      type: "classes",
+      items: [
+        { color: "#8B0000", label: "Extreme dry (≤ -2)" },
+        { color: "#DC143C", label: "Severe dry (-2 to -1.5)" },
+        { color: "#FF4500", label: "Moderate dry (-1.5 to -1)" },
+        { color: "#FF8C00", label: "Mild dry (-1 to -0.5)" },
+        { color: "#D3D3D3", label: "Normal (-0.5 to 0.5)" },
+        { color: "#87CEEB", label: "Mild wet (0.5 to 1)" },
+        { color: "#4169E1", label: "Moderate wet (1 to 1.5)" },
+        { color: "#0000CD", label: "Very wet (1.5 to 2)" },
+        { color: "#000080", label: "Extreme wet (≥ 2)" },
+      ],
+    };
+  }
+
+  if (variableId === "ndvi") {
+    return {
+      type: "classes",
+      items: [
+        { color: "#4A90E2", label: "Water / no vegetation" },
+        { color: "#A0522D", label: "Bare soil" },
+        { color: "#FFD700", label: "Sparse vegetation" },
+        { color: "#90EE90", label: "Moderate vegetation" },
+        { color: "#228B22", label: "Dense vegetation" },
+        { color: "#006400", label: "Very dense vegetation" },
+      ],
+    };
+  }
+
+  if (min === undefined || max === undefined) {
+    return {
+      type: "classes",
+      items: [{ color: NO_DATA_COLOR, label: "No data available" }],
+    };
+  }
+
+  const scale = FIXED_COLOR_SCALES[variableId];
+  if (!scale && variableId !== "precipitation" && variableId !== "total_precipitation" && min === max) {
+    return {
+      type: "classes",
+      items: [{ color: "#e2e8f0", label: "No variation" }],
+    };
+  }
+
+  const toCssColor = ([red, green, blue]: number[]) =>
+    `rgb(${red}, ${green}, ${blue})`;
+  const colors: [string, string, string] = scale
+    ? [
+        toCssColor(scale.colors[0]),
+        toCssColor(scale.colors[1]),
+        toCssColor(scale.colors[2]),
+      ]
+    : variableId === "precipitation" || variableId === "total_precipitation"
+      ? ["#7dd3fc", "#2563eb", "#312e81"]
+      : ["#0ea5e9", "#f8fafc", "#ef4444"];
+
+  return {
+    type: "gradient",
+    min: scale?.min ?? (variableId === "precipitation" || variableId === "total_precipitation" ? 0 : min),
+    max: scale?.max ?? (variableId === "precipitation" || variableId === "total_precipitation" ? Math.max(1, max) : max),
+    colors,
+  };
+};
+
 export const SpatialModule = ({
   variableId,
   variableName,
@@ -277,6 +379,7 @@ export const SpatialModule = ({
   onOpenModal,
   showDensityLayer = false,
   onMapReady,
+  onVectorDataReady,
   selectedProvinceId,
   selectedDistrictId,
 }: SpatialModuleProps) => {
@@ -286,8 +389,11 @@ export const SpatialModule = ({
   const variableNameRef = useRef(variableName);
   const variableUnitRef = useRef(variableUnit);
   const onOpenModalRef = useRef(onOpenModal);
+  const onMapReadyRef = useRef(onMapReady);
+  const onVectorDataReadyRef = useRef(onVectorDataReady);
   const selectedRegionRef = useRef<any>(null);
   const [mapReady, setMapReady] = useState(false);
+  const [mapInitError, setMapInitError] = useState<string | null>(null);
   const [styleVersion, setStyleVersion] = useState(0);
   const [legendOpen, setLegendOpen] = useState(true);
   const [activeBasemap, setActiveBasemap] = useState<BasemapOption>(DEFAULT_BASEMAP);
@@ -346,7 +452,9 @@ export const SpatialModule = ({
     variableNameRef.current = variableName;
     variableUnitRef.current = variableUnit;
     onOpenModalRef.current = onOpenModal;
-  }, [variableName, variableUnit, onOpenModal]);
+    onMapReadyRef.current = onMapReady;
+    onVectorDataReadyRef.current = onVectorDataReady;
+  }, [variableName, variableUnit, onOpenModal, onMapReady, onVectorDataReady]);
 
   // Unified region selection (favors props over store)
   const resolvedRegion = useMemo(() => {
@@ -463,6 +571,17 @@ export const SpatialModule = ({
     };
   }, [data, snapshots, variableId, choroplethStats, showDensityLayer]);
 
+  useEffect(() => {
+    onVectorDataReadyRef.current?.(
+      enrichedGeoJSON
+        ? {
+            featureCollection: enrichedGeoJSON as GeoJSONFeatureCollection,
+            selectedRegion: resolvedRegion,
+          }
+        : undefined,
+    );
+  }, [enrichedGeoJSON, resolvedRegion]);
+
   // State references securely available outside react closure mechanics (Watcher/Transitions)
   const latestDataRef = useRef<{
     enrichedGeoJSON?: object;
@@ -563,9 +682,11 @@ export const SpatialModule = ({
       map.setLayoutProperty(OUTLINE_LAYER_ID, "visibility", showOutlines ? "visible" : "none");
       if (showOutlines) {
         map.setFilter(OUTLINE_LAYER_ID, regionFilter);
-        map.setPaintProperty(OUTLINE_LAYER_ID, "line-opacity", 0.8);
-        map.setPaintProperty(OUTLINE_LAYER_ID, "line-width", 2);
+        map.setPaintProperty(OUTLINE_LAYER_ID, "line-color", "#f97316");
+        map.setPaintProperty(OUTLINE_LAYER_ID, "line-opacity", 1);
+        map.setPaintProperty(OUTLINE_LAYER_ID, "line-width", 3.5);
       } else {
+        map.setPaintProperty(OUTLINE_LAYER_ID, "line-color", "#334155");
         map.setPaintProperty(OUTLINE_LAYER_ID, "line-opacity", 0.3);
         map.setPaintProperty(OUTLINE_LAYER_ID, "line-width", 0.6);
       }
@@ -590,6 +711,32 @@ export const SpatialModule = ({
 
     for (const layerId of selectionBorderLayerIds) {
       if (map.getLayer(layerId)) map.setFilter(layerId, selectionBorderFilter);
+    }
+
+    if (region?.level === "province") {
+      if (map.getLayer(SELECTION_GLOW_ID)) {
+        map.setPaintProperty(SELECTION_GLOW_ID, "line-color", "#ffffff");
+        map.setPaintProperty(SELECTION_GLOW_ID, "line-width", 7);
+        map.setPaintProperty(SELECTION_GLOW_ID, "line-opacity", 0.95);
+        map.setPaintProperty(SELECTION_GLOW_ID, "line-blur", 0);
+      }
+      if (map.getLayer(HIGHLIGHT_LAYER_ID)) {
+        map.setPaintProperty(HIGHLIGHT_LAYER_ID, "line-color", "#f97316");
+        map.setPaintProperty(HIGHLIGHT_LAYER_ID, "line-width", 3);
+        map.setPaintProperty(HIGHLIGHT_LAYER_ID, "line-opacity", 1);
+      }
+    } else {
+      if (map.getLayer(SELECTION_GLOW_ID)) {
+        map.setPaintProperty(SELECTION_GLOW_ID, "line-color", "#6366f1");
+        map.setPaintProperty(SELECTION_GLOW_ID, "line-width", 5);
+        map.setPaintProperty(SELECTION_GLOW_ID, "line-opacity", 0.18);
+        map.setPaintProperty(SELECTION_GLOW_ID, "line-blur", 4);
+      }
+      if (map.getLayer(HIGHLIGHT_LAYER_ID)) {
+        map.setPaintProperty(HIGHLIGHT_LAYER_ID, "line-color", "#6366f1");
+        map.setPaintProperty(HIGHLIGHT_LAYER_ID, "line-width", 1.6);
+        map.setPaintProperty(HIGHLIGHT_LAYER_ID, "line-opacity", 0.6);
+      }
     }
     
     if (region?.level === "district") {
@@ -689,35 +836,55 @@ export const SpatialModule = ({
 
   useEffect(() => {
     if (mapRef.current || !mapContainer.current) return;
-    const map = new maplibregl.Map({
-      container: mapContainer.current,
-      style: activeBasemap.url,
-      center: [69.3, 30.6],
-      zoom: 5.2,
-    });
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
-    map.on("load", () => {
-      setMapReady(true);
-      if (onMapReady) onMapReady(map);
-    });
-    
-    // The resilient watcher: Maplibre events for style transitions are notoriously unreliable.
-    // Instead, actively monitor and aggressively restore thematic layers if maplibre's engine dumps them during a basemap transition.
-    const watcher = setInterval(() => {
-      if (!map.isStyleLoaded()) return;
-      if (!map.getSource(SOURCE_ID) || !map.getLayer(FILL_LAYER_ID)) {
-        injectCustomLayers(map);
-      }
-    }, 200);
 
-    mapRef.current = map;
+    try {
+      const map = new maplibregl.Map({
+        container: mapContainer.current,
+        style: activeBasemap.url,
+        center: [69.3, 30.6],
+        zoom: 5.2,
+        preserveDrawingBuffer: true,
+      });
+      const resizeObserver = new ResizeObserver(() => {
+        const container = mapContainer.current;
+        if (container && container.clientWidth > 0 && container.clientHeight > 0) {
+          map.resize();
+        }
+      });
+      resizeObserver.observe(mapContainer.current);
+      map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-right");
+      map.on("load", () => {
+        map.resize();
+        setMapReady(true);
+        setMapInitError(null);
+        onMapReadyRef.current?.(map);
+      });
 
-    return () => {
-      clearInterval(watcher);
-      popupRef.current?.remove();
-      map.remove();
-      mapRef.current = null;
-    };
+      // The resilient watcher: Maplibre events for style transitions are notoriously unreliable.
+      // Instead, actively monitor and aggressively restore thematic layers if maplibre's engine dumps them during a basemap transition.
+      const watcher = setInterval(() => {
+        if (!map.isStyleLoaded()) return;
+        if (!map.getSource(SOURCE_ID) || !map.getLayer(FILL_LAYER_ID)) {
+          injectCustomLayers(map);
+        }
+      }, 200);
+
+      mapRef.current = map;
+
+      return () => {
+        clearInterval(watcher);
+        resizeObserver.disconnect();
+        popupRef.current?.remove();
+        map.remove();
+        mapRef.current = null;
+      };
+    } catch (error) {
+      console.error("Spatial map failed to initialize.", error);
+      setMapInitError(
+        "Map rendering is unavailable in this browser because WebGL is disabled or unsupported. Please open the app in a standard desktop browser with hardware acceleration enabled.",
+      );
+      return undefined;
+    }
   }, [setSelectedRegion, setActiveProvince]);
 
 
@@ -1013,6 +1180,7 @@ export const SpatialModule = ({
         </div>
       )}
       <div className="spatial-module__map" ref={mapContainer}>
+        {mapInitError && <p className="spatial-module__status spatial-module__status--error">{mapInitError}</p>}
         {loading && <p className="spatial-module__status">Loading map…</p>}
         {error && <p className="spatial-module__status">{error}</p>}
         {snapshotsLoading && (

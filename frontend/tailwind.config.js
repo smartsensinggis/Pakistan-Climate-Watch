@@ -1,6 +1,6 @@
 /** @type {import('tailwindcss').Config} */
 export default {
-  darkMode: ["class", ".theme-dark"],
+  darkMode: "class",
   content: ["./index.html", "./src/**/*.{js,ts,jsx,tsx}"],
   theme: {
     extend: {
@@ -11,20 +11,19 @@ export default {
       },
       colors: {
         primary: {
-          50: "#f0fdfa",
-          100: "#ccfbf1",
-          500: "#14b8a6",
-          600: "#0d9488",
-          700: "#0f766e",
+          50: "#e2eee5",
+          100: "#cde2d4",
+          500: "#218578",
+          600: "#0c625b",
+          700: "#084f4a",
         },
       },
       boxShadow: {
         // Softer + more premium (works better on both light and dark backgrounds)
-        card: "0 1px 2px rgb(15 23 42 / 0.06), 0 12px 24px rgb(15 23 42 / 0.08)",
-        "card-hover": "0 2px 6px rgb(15 23 42 / 0.10), 0 18px 38px rgb(15 23 42 / 0.12)",
+        card: "0 2px 5px rgb(21 53 58 / 0.08), 0 12px 28px rgb(21 53 58 / 0.10)",
+        "card-hover": "0 3px 8px rgb(21 53 58 / 0.12), 0 20px 40px rgb(21 53 58 / 0.16)",
       },
     },
   },
   plugins: [],
 };
-
