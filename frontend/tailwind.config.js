@@ -5,9 +5,9 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        // Premium, modern: Plus Jakarta Sans (UI) + Space Grotesk (brand/headings)
+        // Use the same family for interface text and display headings.
         sans: ["Plus Jakarta Sans", "Roboto", "system-ui", "sans-serif"],
-        display: ["Space Grotesk", "Plus Jakarta Sans", "Roboto", "system-ui", "sans-serif"],
+        display: ["Plus Jakarta Sans", "Roboto", "system-ui", "sans-serif"],
       },
       colors: {
         primary: {

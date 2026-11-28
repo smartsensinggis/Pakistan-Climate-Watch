@@ -97,6 +97,8 @@ type VectorPdfDetails = {
   map: MapLibreMap;
   title: string;
   subtitle: string;
+  source: string;
+  generatedAt: string;
   legendTitle: string;
   legend: SpatialLegend;
 };
@@ -105,7 +107,7 @@ const createVectorMapPdf = (details: VectorPdfDetails): Blob => {
   const pageWidth = 595.28;
   const pageHeight = 841.89;
   const margin = 36;
-  const mapFrame = { x: 38, y: 145, width: pageWidth - 76, height: 610 };
+  const mapFrame = { x: 38, y: 158, width: pageWidth - 76, height: 568 };
   const region = details.data.selectedRegion;
   const allFeatures = details.data.featureCollection.features.filter((feature) => {
     if (!featurePolygons(feature).length) return false;
@@ -187,7 +189,7 @@ const createVectorMapPdf = (details: VectorPdfDetails): Blob => {
     );
   };
 
-  rect(mapFrame.x, mapFrame.y, mapFrame.width, mapFrame.height, "#ffffff", "#cbd5e1");
+  rect(mapFrame.x, mapFrame.y, mapFrame.width, mapFrame.height, "#f8fafc", "#94a3b8");
   commands.push(
     `q ${mapFrame.x} ${mapFrame.y} ${mapFrame.width} ${mapFrame.height} re W n`,
   );
@@ -217,13 +219,18 @@ const createVectorMapPdf = (details: VectorPdfDetails): Blob => {
   }
   commands.push("Q");
 
-  addText(details.title, margin, pageHeight - 48, 17, "#0f172a", "F2");
-  addText(details.subtitle, margin, pageHeight - 66, 9, "#475569");
+  rect(0, pageHeight - 106, pageWidth, 106, "#f8fafc");
+  rect(0, pageHeight - 106, pageWidth, 3, "#137d75");
+  addText("PAKISTAN CLIMATE WATCH", margin, pageHeight - 31, 8, "#137d75", "F2");
+  addText("SPATIAL MAP REPORT", pageWidth - margin - 100, pageHeight - 31, 7, "#64748b", "F2");
+  addText(details.title, margin, pageHeight - 57, 17, "#0f172a", "F2");
+  addText(details.subtitle, margin, pageHeight - 75, 8.5, "#475569");
+  addText(`Source: ${details.source}`, margin, pageHeight - 93, 7, "#64748b");
 
   const legendX = margin;
-  const legendY = 28;
+  const legendY = 43;
   const legendWidth = pageWidth - margin * 2;
-  const legendHeight = 98;
+  const legendHeight = 104;
   rect(legendX, legendY, legendWidth, legendHeight, "#ffffff", "#cbd5e1");
   addText(details.legendTitle, legendX + 12, legendY + legendHeight - 18, 9, "#0f172a", "F2");
   if (details.legend.type === "classes") {
@@ -233,16 +240,15 @@ const createVectorMapPdf = (details: VectorPdfDetails): Blob => {
         ? []
         : [{ color: "#334155", label: "No data" }]),
     ];
-    const columns = Math.min(5, legendItems.length);
+    const columns = Math.min(3, legendItems.length);
     const cellWidth = (legendWidth - 24) / columns;
     legendItems.forEach((item, index) => {
       const column = index % columns;
       const row = Math.floor(index / columns);
       const x = legendX + 12 + column * cellWidth;
-      const y = legendY + legendHeight - 39 - row * 22;
+      const y = legendY + legendHeight - 37 - row * 18;
       rect(x, y - 1, 9, 9, item.color, "#94a3b8");
-      const label = item.label.length > 24 ? `${item.label.slice(0, 21)}...` : item.label;
-      addText(label, x + 13, y, 6.6, "#334155");
+      addText(item.label, x + 13, y, 6.6, "#334155");
     });
   } else {
     const barX = legendX + 14;
@@ -281,13 +287,119 @@ const createVectorMapPdf = (details: VectorPdfDetails): Blob => {
     addText("No data", barX + 13, legendY + 13, 7, "#334155");
   }
 
-  const compassX = mapFrame.x + mapFrame.width - 34;
-  const compassY = mapFrame.y + mapFrame.height - 70;
-  rect(compassX - 10, compassY - 3, 32, 58, "#ffffff", "#cbd5e1");
-  addText("N", compassX + 1, compassY + 36, 10, "#0f172a", "F2");
-  commands.push(
-    `0.047 0.463 0.451 rg ${compassX + 6} ${compassY + 6} m ${compassX - 1} ${compassY + 28} l ${compassX + 6} ${compassY + 23} l ${compassX + 13} ${compassY + 28} l h f`,
+  const center = details.map.getCenter();
+  const centerPoint = details.map.project(center);
+  const longitudeOffset = 0.1;
+  const northPoint = details.map.project([center.lng, center.lat + longitudeOffset]);
+  const offsetPoint = details.map.project([center.lng + longitudeOffset, center.lat]);
+  const latitudeRadians = (center.lat * Math.PI) / 180;
+  const offsetRadians = (longitudeOffset * Math.PI) / 180;
+  const surfaceDistanceMeters =
+    2 *
+    6371008.8 *
+    Math.asin(Math.abs(Math.cos(latitudeRadians) * Math.sin(offsetRadians / 2)));
+  const projectedDistance = Math.hypot(
+    offsetPoint.x - centerPoint.x,
+    offsetPoint.y - centerPoint.y,
   );
+  const metersPerMapPixel = surfaceDistanceMeters / projectedDistance;
+
+  const northVector = {
+    x: northPoint.x - centerPoint.x,
+    y: centerPoint.y - northPoint.y,
+  };
+  const northVectorLength = Math.hypot(northVector.x, northVector.y);
+  if (!Number.isFinite(northVectorLength) || northVectorLength === 0) {
+    throw new Error("Unable to determine map north direction for PDF export.");
+  }
+  const northDirection = {
+    x: northVector.x / northVectorLength,
+    y: northVector.y / northVectorLength,
+  };
+  const compassBox = {
+    x: mapFrame.x + mapFrame.width - 62,
+    y: mapFrame.y + mapFrame.height - 62,
+    width: 52,
+    height: 52,
+  };
+  rect(compassBox.x, compassBox.y, compassBox.width, compassBox.height, "#ffffff", "#cbd5e1");
+  const arrowCenter = { x: compassBox.x + 26, y: compassBox.y + 24 };
+  const arrowTip = {
+    x: arrowCenter.x + northDirection.x * 17,
+    y: arrowCenter.y + northDirection.y * 17,
+  };
+  const arrowBase = {
+    x: arrowTip.x - northDirection.x * 7,
+    y: arrowTip.y - northDirection.y * 7,
+  };
+  const shaftEnd = {
+    x: arrowCenter.x - northDirection.x * 7,
+    y: arrowCenter.y - northDirection.y * 7,
+  };
+  const perpendicular = { x: -northDirection.y, y: northDirection.x };
+  const arrowPoints = [
+    arrowTip,
+    { x: arrowBase.x + perpendicular.x * 4.5, y: arrowBase.y + perpendicular.y * 4.5 },
+    { x: arrowBase.x + perpendicular.x * 1.5, y: arrowBase.y + perpendicular.y * 1.5 },
+    { x: shaftEnd.x + perpendicular.x * 1.5, y: shaftEnd.y + perpendicular.y * 1.5 },
+    { x: shaftEnd.x - perpendicular.x * 1.5, y: shaftEnd.y - perpendicular.y * 1.5 },
+    { x: arrowBase.x - perpendicular.x * 1.5, y: arrowBase.y - perpendicular.y * 1.5 },
+    { x: arrowBase.x - perpendicular.x * 4.5, y: arrowBase.y - perpendicular.y * 4.5 },
+  ];
+  commands.push(
+    `${pdfColor("#137d75")} rg ${arrowPoints
+      .map(
+        (point, index) =>
+          `${point.x.toFixed(2)} ${point.y.toFixed(2)} ${index === 0 ? "m" : "l"}`,
+      )
+      .join(" ")} h f`,
+  );
+  addText(
+    "N",
+    arrowTip.x + northDirection.x * 4 - 3,
+    arrowTip.y + northDirection.y * 4 - 3,
+    8,
+    "#0f172a",
+    "F2",
+  );
+
+  const targetScaleWidth = 82;
+  const maxScaleDistanceKm =
+    (targetScaleWidth * metersPerMapPixel) / (mapScale * 1000);
+  if (Number.isFinite(maxScaleDistanceKm) && maxScaleDistanceKm > 0) {
+    const magnitude = 10 ** Math.floor(Math.log10(maxScaleDistanceKm));
+    const scaleDistanceKm =
+      [5, 2, 1].map((factor) => factor * magnitude).find((distance) => distance <= maxScaleDistanceKm) ??
+      magnitude / 10;
+    const scaleWidth = (scaleDistanceKm * 1000 * mapScale) / metersPerMapPixel;
+    const scaleX = mapFrame.x + 16;
+    const scaleY = mapFrame.y + 24;
+    rect(scaleX - 8, scaleY - 19, scaleWidth + 40, 42, "#ffffff", "#cbd5e1");
+    rect(scaleX, scaleY, scaleWidth / 2, 4, "#0f172a", "#0f172a");
+    rect(scaleX + scaleWidth / 2, scaleY, scaleWidth / 2, 4, "#ffffff", "#0f172a");
+    rect(scaleX, scaleY - 2, 1, 8, "#0f172a");
+    rect(scaleX + scaleWidth - 1, scaleY - 2, 1, 8, "#0f172a");
+    addText("0", scaleX, scaleY - 11, 6.5, "#334155");
+    addText(`${scaleDistanceKm} km`, scaleX + scaleWidth - 22, scaleY - 11, 6.5, "#334155");
+    addText("Approx. scale at map center", scaleX, scaleY + 10, 6, "#64748b");
+  }
+
+  rect(margin, 37, pageWidth - margin * 2, 0.7, "#cbd5e1");
+  addText(
+    "District colors show the selected measure; dark slate indicates no data. Boundaries are for analytical reference, not legal use.",
+    margin,
+    26,
+    6.4,
+    "#475569",
+  );
+  addText(
+    `Prepared by Pakistan Climate Watch | Generated ${details.generatedAt}`,
+    margin,
+    15,
+    6.4,
+    "#64748b",
+  );
+  addText("01 / 01", pageWidth - margin - 30, 15, 6.4, "#64748b");
 
   const content = new TextEncoder().encode(`${commands.join("\n")}\n`);
   const encoder = new TextEncoder();
@@ -515,13 +627,25 @@ export const SpatialPage = () => {
           })
           : "Latest available";
       const unit = showDensityLayer ? "people/km²" : variableMeta?.unit;
-      const subtitle = [unit, formattedDate].filter(Boolean).join(" · ");
+      const subtitle = [
+        `Data date: ${formattedDate}`,
+        unit ? `Unit: ${unit}` : undefined,
+      ]
+        .filter(Boolean)
+        .join(" | ");
+      const source = showDensityLayer
+        ? "Pakistan Census 2023 (PBS)"
+        : variableMeta?.source === "Derived"
+          ? "Pakistan Climate Watch (derived climate index)"
+          : variableMeta?.source ?? "Pakistan Climate Watch dataset";
 
       const pdf = createVectorMapPdf({
         data: exportData,
         map: mapRef.current,
         title,
         subtitle,
+        source,
+        generatedAt: format(new Date(), "dd MMM yyyy"),
         legendTitle: showDensityLayer
           ? "Population density (people/km2)"
           : `${variableName}${unit ? ` (${unit})` : ""}`,

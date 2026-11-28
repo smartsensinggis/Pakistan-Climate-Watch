@@ -531,16 +531,65 @@ html.theme-dark .analytics-filters input[type="date"]::-webkit-datetime-edit-yea
 
 @media (max-width: 600px) {
   .analytics-section-nav {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .analytics-section-nav__item {
-    min-height: 0;
+    min-height: 100px;
+    gap: 0.5rem;
+    padding: 0.7rem;
+  }
+
+  .analytics-section-nav__text {
+    min-width: 0;
+  }
+
+  .analytics-section-nav__text > span {
+    font-size: 0.82rem;
   }
 
   .analytics-intro__steps {
     flex-direction: column;
     gap: var(--space-2);
+  }
+
+  .analytics-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+    min-width: 0;
+  }
+
+  .analytics-filters .dashboard-filters__group {
+    width: 100%;
+    min-width: 0;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .analytics-filters select,
+  .analytics-filters input[type="date"],
+  .analytics-filters input[type="number"] {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    font-size: 0.875rem;
+  }
+
+  .analytics-card,
+  .analytics-grid > *,
+  .analytics-chart {
+    min-width: 0;
+  }
+
+  .analytics-chart {
+    width: 100%;
+    overflow: hidden;
+  }
+
+  .analytics-table__wrap {
+    overscroll-behavior-x: contain;
   }
 }
 

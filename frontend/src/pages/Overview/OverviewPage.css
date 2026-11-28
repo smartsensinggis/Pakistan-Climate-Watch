@@ -304,3 +304,45 @@
     font-size: 1.6rem;
   }
 }
+
+@media (max-width: 640px) {
+  .overview-location-bar__controls,
+  .overview-location-bar__picker {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .overview-location-bar__fields {
+    flex: 1 1 0;
+  }
+
+  .overview-location-bar__fields > .relative {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .overview-location-bar__fields > .relative > button {
+    width: 100%;
+    min-height: 44px;
+    padding-right: 0.25rem;
+    padding-left: 0.25rem;
+    font-size: 0.85rem;
+  }
+
+  .overview-location-bar__divider {
+    flex: 0 0 1px;
+    margin-right: 0.25rem;
+    margin-left: 0.25rem;
+  }
+
+  .overview-location-bar__picker > button[aria-label="Clear location"] {
+    width: 40px;
+    height: 40px;
+    flex: 0 0 auto;
+  }
+
+  .overview-location-bar__status {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}

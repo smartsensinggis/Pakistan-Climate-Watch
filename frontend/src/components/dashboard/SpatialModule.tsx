@@ -99,7 +99,7 @@ const extendBounds = (bounds: LngLatBounds, coords: any): void => {
   coords.forEach((c: any) => extendBounds(bounds, c));
 };
 
-const NO_DATA_COLOR = "#334155";
+const NO_DATA_COLOR = "#94a3b8";
 
 /**
  * Fixed color scales for consistent temporal comparison.
@@ -533,13 +533,16 @@ export const SpatialModule = ({
       };
     }
     const valueMap = new Map(
-      snapshots.snapshots.map((item) => [item.district_id, item]),
+      snapshots.snapshots.map((item) => [String(item.district_id), item]),
     );
     return {
       ...data,
       features: data.features.map((feature) => {
         const districtId = feature.properties?.district_id;
-        const snapshot = districtId ? valueMap.get(String(districtId)) : undefined;
+        const dataId = feature.properties?.data_id;
+        const snapshot =
+          (districtId != null ? valueMap.get(String(districtId)) : undefined) ??
+          (dataId != null ? valueMap.get(String(dataId)) : undefined);
         let rawValue: number | undefined;
         if (typeof snapshot?.value === "number") {
           rawValue = snapshot.value;

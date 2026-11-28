@@ -14,7 +14,7 @@
 @layer components {
   /* Premium typography system (consistent hierarchy across the app) */
   .ui-page-title {
-    font-family: var(--font-display);
+    font-family: var(--font-sans);
     @apply text-lg font-semibold tracking-tight text-gray-900 dark:text-slate-50;
   }
 
@@ -52,7 +52,7 @@
 }
 
 :root {
-  font-family: var(--font-sans, "Inter", system-ui, sans-serif);
+  font-family: var(--font-sans, "Plus Jakarta Sans", system-ui, sans-serif);
   color: var(--color-text-primary);
   background: var(--color-bg-canvas);
   font-size: 15px;
@@ -77,7 +77,7 @@ body {
   color: var(--color-text-primary);
   margin: 0;
   min-height: 100vh;
-  font-family: var(--font-sans, "Inter", system-ui, sans-serif);
+  font-family: var(--font-sans, "Plus Jakarta Sans", system-ui, sans-serif);
   background-attachment: fixed;
 }
 

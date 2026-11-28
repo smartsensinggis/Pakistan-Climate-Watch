@@ -29,6 +29,7 @@ import { useDistrictOverviewData } from "../../hooks/useDistrictOverviewData";
 import { useDataFreshness } from "../../hooks/useDataFreshness";
 import { apiConfig } from "../../config/apiConfig";
 import type { DistrictOption, ProvinceOption, TimeSeriesPoint } from "../../types/timeseries";
+import "./OverviewPage.css";
 
 const safeDate = (value?: string) => {
   if (!value) return undefined;
@@ -106,6 +107,27 @@ const monthlyAggregate = (
   return out.sort((a, b) => a.date.localeCompare(b.date));
 };
 
+const monthlyTickDates = (points: TimeSeriesPoint[], maxTickCount: number) => {
+  const seenMonths = new Set<string>();
+  const monthStarts = points.filter((point) => {
+    const date = safeDate(point.date);
+    if (!date) return false;
+    const month = format(date, "yyyy-MM");
+    if (seenMonths.has(month)) return false;
+    seenMonths.add(month);
+    return true;
+  });
+  if (monthStarts.length <= maxTickCount) {
+    return monthStarts.map((point) => point.date);
+  }
+  return Array.from({ length: maxTickCount }, (_, index) => {
+    const monthIndex = Math.round(
+      (index * (monthStarts.length - 1)) / (maxTickCount - 1),
+    );
+    return monthStarts[monthIndex].date;
+  });
+};
+
 /**
  * Aggregate daily points into weekly bins for cleaner visualization.
  * Each week starts on Monday and shows sum or average of daily values.
@@ -153,6 +175,15 @@ export const OverviewPage = () => {
   const [trendMode, setTrendMode] = useState<"30d" | "12m">("30d");
   const [chartTab, setChartTab] = useState<"temperature" | "rainfall" | "humidity">("temperature");
   const [indicesTab, setIndicesTab] = useState<"drought" | "vegetation">("drought");
+  const [viewportWidth, setViewportWidth] = useState(
+    () => typeof window === "undefined" ? 1024 : window.innerWidth,
+  );
+
+  useEffect(() => {
+    const updateViewport = () => setViewportWidth(window.innerWidth);
+    window.addEventListener("resize", updateViewport);
+    return () => window.removeEventListener("resize", updateViewport);
+  }, []);
 
   const provinceOptions: ProvinceOption[] = explore.options?.provinces ?? [];
   const districtOptionsAll: DistrictOption[] = explore.options?.districts ?? [];
@@ -489,33 +520,35 @@ export const OverviewPage = () => {
   // - 12m: monthYear (e.g., "Jan 2024") - shows fewer ticks for 365 daily points
   const chartTickMode = trendMode === "12m" ? "monthYear" : "dayMonth";
   
-  // Smart X-axis interval based on data count:
-  // - 30 days: show ~6 ticks (every 5 days)
-  // - 365 days (temp): show ~12 ticks (every ~30 days)
-  // - ~52 weeks (rain): show ~12 ticks (every ~4 weeks)
+  // Keep the 12-month chart legible with unique month labels at every viewport size.
+  const monthTickCount =
+    viewportWidth <= 360 ? 4 : viewportWidth <= 400 ? 5 : viewportWidth <= 640 ? 7 : 8;
   const getXAxisInterval = (dataLength: number) => {
-    if (dataLength <= 30) return Math.floor(dataLength / 6) || 0; // ~6 ticks
+    if (dataLength <= 30) {
+      const targetTickCount = viewportWidth <= 360 ? 3 : viewportWidth <= 640 ? 4 : 6;
+      return Math.floor(dataLength / targetTickCount) || 0;
+    }
     if (dataLength <= 60) return Math.floor(dataLength / 8) || 0; // ~8 ticks
     return Math.floor(dataLength / 12) || 0; // ~12 ticks for longer series
   };
-  
   const tempXInterval = getXAxisInterval(tempChart.length);
   const rainXInterval = getXAxisInterval(rainChart.length);
+  const humidityXInterval = getXAxisInterval(humidityChart.length);
   // Anomaly Y-domain: always include 0 so ref line is at zero; negative below, positive above.
   return (
     <DashboardShell pageTitle="Overview">
       <div className="mx-auto w-full max-w-7xl space-y-4">
         {/* LOCATION BAR (non-sticky, compact) */}
-        <section className="-mx-4 border-b border-gray-200/70 bg-white/70 px-4 py-2 dark:border-slate-800/70 dark:bg-slate-950/40">
-          <header className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+        <section className="overview-location-bar -mx-4 border-b border-gray-200/70 bg-white/70 px-4 py-2 dark:border-slate-800/70 dark:bg-slate-950/40">
+          <header className="overview-location-bar__header flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
             {/* Smart command bar */}
-            <div className="flex items-center gap-2">
-              <div className="flex items-center gap-2 rounded-2xl border border-gray-300/70 bg-white/80 px-2 py-1 shadow-sm dark:border-slate-700/70 dark:bg-slate-950/35">
+            <div className="overview-location-bar__controls flex items-center gap-2">
+              <div className="overview-location-bar__picker flex items-center gap-2 rounded-2xl border border-gray-300/70 bg-white/80 px-2 py-1 shadow-sm dark:border-slate-700/70 dark:bg-slate-950/35">
                 <span className="inline-flex h-7 w-7 items-center justify-center rounded-xl bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
                   <MapPin className="h-4 w-4" />
                 </span>
 
-                <div className="flex items-center">
+                <div className="overview-location-bar__fields flex min-w-0 items-center">
                   <CommandSelect
                     value={provinceId}
                     options={provinceSelectOptions}
@@ -525,7 +558,7 @@ export const OverviewPage = () => {
                     buttonClassName="w-[170px] sm:w-[200px]"
                   />
 
-                  <div className="mx-2 h-6 w-px bg-gray-200/70 dark:bg-slate-800/70" />
+                  <div className="overview-location-bar__divider mx-2 h-6 w-px bg-gray-200/70 dark:bg-slate-800/70" />
 
                   <CommandSelect
                     value={districtId}
@@ -556,7 +589,7 @@ export const OverviewPage = () => {
             </div>
 
             {/* Status pills */}
-            <div className="flex flex-wrap items-center gap-2 md:justify-end">
+            <div className="overview-location-bar__status flex flex-wrap items-center gap-2 md:justify-end">
               <span className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 dark:bg-slate-800/60 dark:text-slate-200">
                 <span className="text-slate-500 dark:text-slate-300">Showing</span>
                 <span className="text-slate-900 dark:text-white">{districtLabel}</span>
@@ -792,8 +825,9 @@ export const OverviewPage = () => {
                             <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.2} />
                             <XAxis 
                               dataKey="date" 
+                              ticks={trendMode === "12m" ? monthlyTickDates(tempChart, monthTickCount) : undefined}
                               tick={<ChartXAxisTick mode={chartTickMode} />} 
-                              interval={tempXInterval} 
+                              interval={trendMode === "12m" ? 0 : tempXInterval}
                               tickMargin={4} 
                             />
                             <YAxis />
@@ -828,8 +862,9 @@ export const OverviewPage = () => {
                             <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.2} />
                             <XAxis 
                               dataKey="date" 
+                              ticks={trendMode === "12m" ? monthlyTickDates(rainChart, monthTickCount) : undefined}
                               tick={<ChartXAxisTick mode={chartTickMode} />} 
-                              interval={rainXInterval} 
+                              interval={trendMode === "12m" ? 0 : rainXInterval}
                               tickMargin={4} 
                             />
                             <YAxis />
@@ -864,8 +899,9 @@ export const OverviewPage = () => {
                             <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.2} />
                             <XAxis 
                               dataKey="date" 
+                              ticks={trendMode === "12m" ? monthlyTickDates(humidityChart, monthTickCount) : undefined}
                               tick={<ChartXAxisTick mode={chartTickMode} />} 
-                              interval={getXAxisInterval(humidityChart.length)} 
+                              interval={trendMode === "12m" ? 0 : humidityXInterval}
                               tickMargin={4} 
                             />
                             <YAxis domain={['auto', 'auto']} />

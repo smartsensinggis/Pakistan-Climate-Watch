@@ -421,3 +421,40 @@
     justify-content: flex-start;
   }
 }
+
+@media (max-width: 600px) {
+  .data-page {
+    min-width: 0;
+    gap: var(--space-4);
+  }
+
+  .data-page__hero {
+    padding: var(--space-4);
+  }
+
+  .data-page__hero-meta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  .data-tab {
+    min-height: 44px;
+    padding: 0.55rem 0.7rem;
+    font-size: 0.82rem;
+  }
+
+  .data-table {
+    min-width: 40rem;
+  }
+
+  .dataset-panel__content {
+    padding: var(--space-4);
+  }
+
+  .sample-modal__panel {
+    width: calc(100vw - 2rem);
+    max-height: calc(100dvh - 2rem);
+    padding: var(--space-4);
+  }
+}

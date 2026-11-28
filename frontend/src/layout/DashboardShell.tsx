@@ -47,7 +47,7 @@ export const DashboardShell = ({
     ) : null);
 
   return (
-    <div className="relative isolate min-h-screen font-sans text-gray-900">
+    <div className="relative isolate min-h-screen overflow-x-clip font-sans text-gray-900">
       <ClimateGlobeBackdrop />
       <header className="sticky top-0 z-20 h-16 border-b border-teal-900/15 bg-[#e9eee4]/95 px-4 shadow-sm backdrop-blur-xl sm:px-6">
         <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-4">

@@ -125,11 +125,16 @@
 .portal-home__section h2 {
   margin: 0;
   color: var(--home-ink);
-  font-family: var(--font-display, "Space Grotesk", sans-serif);
+  font-family: var(--font-sans, "Plus Jakarta Sans", sans-serif);
   font-size: clamp(2.5rem, 5.4vw, 5rem);
   font-weight: 700;
   letter-spacing: -0.06em;
   line-height: 1.04;
+}
+
+.portal-home__hero h1 {
+  max-width: 13ch;
+  font-size: clamp(3rem, 4.3vw, 4.5rem);
 }
 
 .portal-home__intro {
@@ -138,6 +143,23 @@
   color: var(--home-muted);
   font-size: clamp(1rem, 1.5vw, 1.18rem);
   line-height: 1.8;
+}
+
+.portal-home__topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1.15rem;
+}
+
+.portal-home__topics span {
+  padding: 0.42rem 0.7rem;
+  border: 1px solid rgba(21, 76, 83, 0.16);
+  border-radius: 999px;
+  background: rgba(240, 246, 238, 0.84);
+  color: #315d61;
+  font-size: 0.74rem;
+  font-weight: 700;
 }
 
 .portal-home__hero-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 2rem; }
@@ -354,9 +376,12 @@
 
 .portal-home__section {
   isolation: isolate;
+  min-height: auto;
   grid-template-columns: minmax(0, 0.9fr) minmax(350px, 1.1fr);
   background: transparent;
   scroll-margin-top: 64px;
+  padding-top: clamp(3.5rem, 6vw, 5.5rem);
+  padding-bottom: clamp(3.5rem, 6vw, 5.5rem);
 }
 
 .portal-home__section:nth-of-type(odd) { background: rgba(236, 245, 240, 0.2); }
@@ -393,7 +418,7 @@
   transition: transform 180ms ease;
 }
 
-.portal-home__visual { position: relative; display: grid; min-height: 440px; place-items: center; }
+.portal-home__visual { position: relative; display: grid; min-height: 360px; place-items: center; }
 .portal-home__visual-halo { position: absolute; width: 100%; aspect-ratio: 1.15; border-radius: 48%; background: radial-gradient(ellipse, rgba(112, 197, 173, 0.2), rgba(112, 197, 173, 0)); }
 
 .home-preview {
@@ -483,16 +508,31 @@
 .portal-home__footer-link { display: inline-flex; align-items: center; gap: 0.4rem; color: #087e78; font-weight: 750; }
 
 @media (max-width: 900px) {
-  .portal-home__hero,
-  .portal-home__section { grid-template-columns: minmax(0, 1fr) minmax(280px, 0.9fr); gap: 2rem; padding-right: clamp(1.5rem, 6vw, 4rem); padding-left: clamp(1.5rem, 6vw, 4rem); }
-  .portal-home__visual { min-height: 380px; }
+  .portal-home__hero {
+    min-height: auto;
+    grid-template-columns: 1fr;
+    gap: 1.5rem;
+    padding: 3rem clamp(1.5rem, 7vw, 4rem);
+  }
+  .portal-home__hero-copy { max-width: 760px; }
+  .portal-home__hero h1 { max-width: 16ch; font-size: clamp(3rem, 7vw, 4.8rem); }
+  .portal-home__hero-art { min-height: 380px; }
+  .portal-home__section { grid-template-columns: minmax(0, 0.9fr) minmax(280px, 1.1fr); gap: 2rem; padding-right: clamp(1.5rem, 6vw, 4rem); padding-left: clamp(1.5rem, 6vw, 4rem); }
+  .portal-home__visual { min-height: 340px; }
+}
+
+@media (max-width: 760px) {
+  .portal-home__section { grid-template-columns: 1fr; }
+  .portal-home__section--reverse .portal-home__section-copy,
+  .portal-home__section--reverse .portal-home__visual { order: initial; }
+  .portal-home__visual { min-height: 320px; }
 }
 
 @media (max-width: 680px) {
   .portal-home__hero,
   .portal-home__section { min-height: auto; grid-template-columns: 1fr; gap: 1rem; padding: 4rem 1.35rem; }
   .portal-home__hero { min-height: calc(100svh - 64px); padding-top: 2rem; padding-bottom: 5.25rem; }
-  .portal-home__hero h1 { font-size: clamp(2.65rem, 12vw, 4.1rem); }
+  .portal-home__hero h1 { font-size: clamp(2.45rem, 9vw, 3.5rem); }
   .portal-home__hero-art { min-height: 300px; margin-top: -0.4rem; }
   .portal-home__video-scene { min-height: 260px; }
   .portal-home__video-signal--one { left: 3%; }

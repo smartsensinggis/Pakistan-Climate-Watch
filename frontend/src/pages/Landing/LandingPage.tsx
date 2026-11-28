@@ -21,12 +21,12 @@ const sections = [
   {
     id: "overview",
     number: "01",
-    title: "Start with the big picture",
+    title: "Get a quick picture of conditions",
     label: "Climate overview",
     description:
-      "See the latest climate conditions and long-term patterns in one place. Start nationwide, then narrow your view to a province or district.",
-    points: ["National and local context", "Temperature and rainfall trends"],
-    action: "Open climate overview",
+      "See temperature and rainfall across Pakistan, then compare what is happening in a province or district.",
+    points: ["Start with the national view", "Compare provinces and districts"],
+    action: "See the climate overview",
     to: "/overview",
     icon: Compass,
     visual: "overview",
@@ -34,12 +34,12 @@ const sections = [
   {
     id: "spatial",
     number: "02",
-    title: "Explore patterns on the map",
-    label: "Spatial explorer",
+    title: "See where conditions differ",
+    label: "Climate map",
     description:
-      "Choose a climate variable and location to see where conditions differ. Use the map to move from a national view to the areas you care about.",
-    points: ["Explore by location", "Compare places and time periods"],
-    action: "Explore the map",
+      "Choose a place and a topic—such as heat, rainfall or vegetation—to see how conditions vary on the map.",
+    points: ["Choose a province or district", "View climate patterns by place"],
+    action: "Explore the climate map",
     to: "/spatial",
     icon: Map,
     visual: "spatial",
@@ -47,12 +47,12 @@ const sections = [
   {
     id: "monitoring",
     number: "03",
-    title: "Know what to keep an eye on",
-    label: "Climate monitoring",
+    title: "Find areas worth a closer look",
+    label: "Monitoring",
     description:
-      "Get a focused view of climate indicators and alerts, with a simple starting point for understanding what may need attention.",
-    points: ["Review climate indicators", "See alerts in one place"],
-    action: "Open climate monitoring",
+      "Review district-level signals for heat, dry conditions, vegetation stress and cold, then open a district to learn more.",
+    points: ["Spot unusual conditions", "Explore the signal behind an alert"],
+    action: "View monitoring",
     to: "/monitoring",
     icon: Activity,
     visual: "monitoring",
@@ -60,12 +60,12 @@ const sections = [
   {
     id: "analytics",
     number: "04",
-    title: "Turn observations into insight",
-    label: "Analytics",
+    title: "See how conditions change over time",
+    label: "Charts & comparisons",
     description:
-      "Use charts and analysis tools to examine change over time, compare variables, and investigate climate signals in more detail.",
-    points: ["Follow changes over time", "Compare climate indicators"],
-    action: "View analytics",
+      "Use straightforward charts to compare places and follow climate measures through time. No data expertise is needed to get started.",
+    points: ["Compare places and measures", "Follow changes over time"],
+    action: "Explore the charts",
     to: "/analytics",
     icon: BarChart3,
     visual: "analytics",
@@ -73,12 +73,12 @@ const sections = [
   {
     id: "data",
     number: "05",
-    title: "Understand and use the data",
-    label: "Data & documentation",
+    title: "Learn what the numbers mean",
+    label: "Data & explanations",
     description:
-      "Find out what each dataset measures, how it is prepared, and how to access it for your own research or planning.",
-    points: ["Browse datasets and variables", "Find downloads and API guidance"],
-    action: "Browse climate data",
+      "Find plain-language explanations of each measure, where the data comes from, and how to download or use it.",
+    points: ["Understand the measures and sources", "Find data downloads and API guidance"],
+    action: "Browse the data guide",
     to: "/data",
     icon: Database,
     visual: "data",
@@ -122,7 +122,7 @@ const FeaturePreview = ({ visual }: { visual: string }) => {
           <span>Climate data library</span>
           <span className="home-preview__status"><Check size={13} /> Explore</span>
         </div>
-        {["Temperature", "Rainfall", "Vegetation", "Climate indices"].map((item, index) => (
+        {["Temperature", "Rainfall", "Vegetation", "Drought indicators"].map((item, index) => (
           <div className="home-preview__dataset" key={item}>
             <span className={`home-preview__dataset-icon home-preview__dataset-icon--${index}`}>
               {index === 0 ? "°" : index === 1 ? "≈" : index === 2 ? "↗" : "◎"}
@@ -267,22 +267,28 @@ export const LandingPage = () => (
       <section className="portal-home__hero" aria-labelledby="home-title">
         <div className="portal-home__hero-copy">
           <p className="portal-home__eyebrow"><span /> Pakistan Climate Watch</p>
-          <h1 id="home-title">Climate information, made easier to explore.</h1>
+          <h1 id="home-title">Explore Pakistan's climate, place by place.</h1>
           <p className="portal-home__intro">
-            Understand what the climate data says about Pakistan. Start with a simple
-            overview, explore patterns on a map, and go deeper when you need to.
+            Explore temperature, rainfall, drought and vegetation. Compare areas, follow
+            changes over time, and find plain-language explanations for each measure.
           </p>
+          <div className="portal-home__topics" aria-label="Climate topics">
+            <span>Temperature</span>
+            <span>Rainfall</span>
+            <span>Drought</span>
+            <span>Vegetation</span>
+          </div>
           <div className="portal-home__hero-actions">
-            <a href="#overview" className="portal-home__button portal-home__button--primary">
-              Get started <ArrowDown size={17} />
-            </a>
+            <Link to="/overview" className="portal-home__button portal-home__button--primary">
+              Start with the overview <ArrowRight size={17} />
+            </Link>
             <Link to="/spatial" className="portal-home__button portal-home__button--secondary">
               Explore the map <ArrowRight size={17} />
             </Link>
           </div>
           <div className="portal-home__hero-footnote">
             <span className="portal-home__footnote-mark"><Check size={15} /></span>
-            Built for everyone—from first-time visitors to climate professionals
+            No climate background needed. This is climate information, not a daily weather forecast.
           </div>
         </div>
         <div className="portal-home__hero-art"><ClimateMotionCard /></div>
@@ -323,7 +329,7 @@ export const LandingPage = () => (
 
       <footer className="portal-home__footer">
         <Link to="/" className="portal-home__footer-brand">Pakistan Climate Watch</Link>
-        <span>Explore climate information for Pakistan</span>
+        <span>Understand local conditions and how they change over time.</span>
         <Link to="/data" className="portal-home__footer-link">Data & documentation <ArrowRight size={15} /></Link>
       </footer>
     </div>
