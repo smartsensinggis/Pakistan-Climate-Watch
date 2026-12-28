@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     """Application configuration loaded from environment variables."""
 
     data_dir: Path = Field(default=DEFAULT_DATA_DIR, validation_alias="DATA_DIR")
-    api_title: str = "Pakistan Climate Portal API"
+    api_title: str = "Pakistan Climate Analytics API"
     api_version: str = "1.0.0"
     api_host: str = "0.0.0.0"
     api_port: int = 8000

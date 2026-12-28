@@ -1,6 +1,6 @@
-# Pakistan Climate Portal
+# Pakistan Climate Analytics
 
-An end-to-end climate data portal for Pakistan. It includes:
+An end-to-end climate analytics platform for Pakistan. It includes:
 - **Backend API** for climate timeseries, snapshots, and metadata
 - **Frontend (Vite + React)** for exploration, analytics, and maps
 - **Data pipeline** for downloading and processing ERA5, CHIRPS, MODIS, and more

@@ -8,6 +8,8 @@ import type {
   DistrictSnapshotResponse,
 } from "../types/regions";
 
+let districtGeoJSONRequest: Promise<FeatureCollection> | undefined;
+
 export async function fetchDistrictDetail(
   districtId: string,
 ): Promise<DistrictDetail> {
@@ -16,8 +18,16 @@ export async function fetchDistrictDetail(
 }
 
 export async function fetchDistrictGeoJSON(): Promise<FeatureCollection> {
-  const response = await apiClient.get(ENDPOINTS.regions.geojson);
-  return response.data;
+  if (!districtGeoJSONRequest) {
+    districtGeoJSONRequest = apiClient
+      .get<FeatureCollection>(ENDPOINTS.regions.geojson)
+      .then((response) => response.data)
+      .catch((error: unknown) => {
+        districtGeoJSONRequest = undefined;
+        throw error;
+      });
+  }
+  return districtGeoJSONRequest;
 }
 
 export async function fetchDistrictSnapshots(

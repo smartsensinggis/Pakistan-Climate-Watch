@@ -2,6 +2,7 @@ import { ReactNode, useState } from "react";
 import { NavLink } from "react-router-dom";
 import {
   BarChart3,
+  Activity,
   Compass,
   ChevronLeft,
   Database,
@@ -9,7 +10,6 @@ import {
   Menu,
   Map,
   TrendingUp,
-  Clock,
 } from "lucide-react";
 import { ClimateGlobeBackdrop } from "../components/common/ClimateGlobeBackdrop";
 
@@ -23,6 +23,7 @@ type Props = {
 const NAV_LINKS = [
   { label: "Home", path: "/", icon: Home, disabled: false },
   { label: "Overview", path: "/overview", icon: Compass, disabled: false },
+  { label: "Anomalies", path: "/anomalies", icon: Activity, disabled: false },
   { label: "Spatial", path: "/spatial", icon: Map, disabled: false },
   { label: "Monitoring", path: "/monitoring", icon: BarChart3, disabled: false },
   { label: "Analytics", path: "/analytics", icon: TrendingUp, disabled: false },
@@ -51,14 +52,16 @@ export const DashboardShell = ({
       <ClimateGlobeBackdrop />
       <header className="sticky top-0 z-20 h-16 border-b border-teal-900/15 bg-[#e9eee4]/95 px-4 shadow-sm backdrop-blur-xl sm:px-6">
         <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-4">
-          <NavLink to="/" className="flex shrink-0 items-center gap-2.5" aria-label="Pakistan Climate Watch home">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-teal-700 to-cyan-800 text-white shadow-card">
-              <Clock className="h-4.5 w-4.5" />
-            </span>
+          <NavLink to="/" className="flex shrink-0 items-center gap-2.5" aria-label="Pakistan Climate Analytics home">
+            <img
+              src="/scd-logo.jpg"
+              alt="Smart Sensing for Climate and Development logo"
+              className="h-10 w-10 rounded-full bg-white object-contain p-0.5 shadow-card"
+            />
             <span className="leading-none">
               <span className="block text-[9px] font-bold tracking-[0.2em] text-gray-500">PAKISTAN</span>
               <span className="mt-1 block whitespace-nowrap font-display text-[12px] font-extrabold tracking-[0.1em] text-gray-900">
-                CLIMATE WATCH
+                CLIMATE ANALYTICS
               </span>
             </span>
           </NavLink>

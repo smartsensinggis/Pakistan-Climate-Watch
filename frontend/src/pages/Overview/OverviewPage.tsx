@@ -6,6 +6,7 @@ import {
   CartesianGrid,
   Line,
   LineChart,
+  Legend,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -821,8 +822,15 @@ export const OverviewPage = () => {
                         </p>
                       ) : (
                         <ResponsiveContainer width="100%" height="100%">
-                          <LineChart data={tempChart} margin={{ bottom: 52 }}>
+                          <LineChart data={tempChart} margin={{ top: 24, bottom: 52 }}>
                             <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.2} />
+                            <Legend
+                              align="right"
+                              verticalAlign="top"
+                              height={24}
+                              iconType="plainline"
+                              wrapperStyle={{ fontSize: 11, lineHeight: "20px" }}
+                            />
                             <XAxis 
                               dataKey="date" 
                               ticks={trendMode === "12m" ? monthlyTickDates(tempChart, monthTickCount) : undefined}
@@ -835,7 +843,14 @@ export const OverviewPage = () => {
                               labelFormatter={(label) => formatLabelDate(String(label))}
                               formatter={(value: any) => [`${Number(value).toFixed(1)} °C`, "Temp"]}
                             />
-                            <Line type="monotone" dataKey="value" stroke="#b91c1c" strokeWidth={2} dot={false} />
+                            <Line
+                              type="monotone"
+                              dataKey="value"
+                              name="Mean temperature (°C)"
+                              stroke="#b91c1c"
+                              strokeWidth={2}
+                              dot={false}
+                            />
                           </LineChart>
                         </ResponsiveContainer>
                       )}
@@ -1059,7 +1074,6 @@ export const OverviewPage = () => {
             </section>
           </aside>
         </div>
-
       </div>
     </DashboardShell>
   );

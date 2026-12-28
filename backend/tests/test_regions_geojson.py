@@ -37,6 +37,25 @@ def test_district_geojson_endpoint(monkeypatch):
     assert len(body["features"]) == 1
 
 
+def test_district_feature_collection_is_cached(monkeypatch):
+    features = [{"type": "Feature", "properties": {"district_id": "1"}}]
+    calls = 0
+
+    def load_features():
+        nonlocal calls
+        calls += 1
+        return features
+
+    monkeypatch.setattr(region_service, "_district_feature_collection_cache", None)
+    monkeypatch.setattr(region_service, "list_district_features", load_features)
+
+    first = region_service.get_district_feature_collection()
+    second = region_service.get_district_feature_collection()
+
+    assert first == second
+    assert calls == 1
+
+
 def test_district_snapshot_endpoint(monkeypatch):
     df = pd.DataFrame(
         {

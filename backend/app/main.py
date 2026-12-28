@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routers import explore, health, landing, metadata, regions, overview
+from app.api.routers import climate, explore, health, landing, metadata, regions, overview
 from app.config import settings
 from app.data.duckdb_client import db_client
 
@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 async def lifespan(_: FastAPI):
     """Handle startup/shutdown events."""
     logger.info("=" * 60)
-    logger.info("Starting Pakistan Climate Portal API")
+    logger.info("Starting Pakistan Climate Analytics API")
     logger.info("Version: %s", settings.api_version)
     logger.info("GEE Enabled: %s", settings.gee_enabled)
     logger.info("GEE Project ID: %s", settings.gee_project_id)
@@ -59,6 +59,7 @@ app.include_router(health.router, prefix="/api/health", tags=["Health"])
 app.include_router(landing.router, prefix="/api/landing", tags=["Landing"])
 app.include_router(regions.router, prefix="/api/regions", tags=["Regions"])
 app.include_router(explore.router, prefix="/api/explore", tags=["Explore"])
+app.include_router(climate.router, prefix="/api/climate", tags=["Climate Analysis"])
 app.include_router(metadata.router, prefix="/api/metadata", tags=["Metadata"])
 app.include_router(overview.router, prefix="/api/overview", tags=["Overview"])
 
@@ -67,7 +68,7 @@ app.include_router(overview.router, prefix="/api/overview", tags=["Overview"])
 async def root():
     """Root endpoint with API information."""
     return {
-        "message": "Climate Information Portal API",
+        "message": "Pakistan Climate Analytics API",
         "version": settings.api_version,
         "docs": "/docs",
         "health": "/api/health",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from threading import Lock
 from typing import Any, Dict, List, Optional
 
 from app.config import settings   # pylint: disable=import-error
@@ -13,6 +14,8 @@ logger = logging.getLogger(__name__)
 
 # Cache for demographics data
 _demographics_cache: Optional[Dict[str, Any]] = None
+_district_feature_collection_cache: Optional[Dict[str, Any]] = None
+_district_feature_collection_lock = Lock()
 
 def list_provinces():
     """Return all provinces as a DataFrame."""
@@ -70,7 +73,18 @@ def list_district_features() -> List[Dict[str, Any]]:
 
 def get_district_feature_collection() -> Dict[str, Any]:
     """Return a GeoJSON FeatureCollection for all districts."""
-    return {"type": "FeatureCollection", "features": list_district_features()}
+    global _district_feature_collection_cache
+
+    cached = _district_feature_collection_cache
+    if cached is not None:
+        return cached
+
+    with _district_feature_collection_lock:
+        cached = _district_feature_collection_cache
+        if cached is None:
+            cached = {"type": "FeatureCollection", "features": list_district_features()}
+            _district_feature_collection_cache = cached
+    return cached
 
 
 def load_demographics_data() -> Dict[str, Any]:

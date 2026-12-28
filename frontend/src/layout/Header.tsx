@@ -7,7 +7,7 @@ export const Header = () => (
       <span role="img" aria-label="Pakistan flag">
         🇵🇰
       </span>
-      <span>Pakistan Climate Portal</span>
+      <span>Pakistan Climate Analytics</span>
     </div>
     <nav className="app-header__nav">
       <Link to="/">Home</Link>

@@ -178,7 +178,7 @@ export const DataDocsPage = () => {
     setDownloadLoading("boundaries");
     try {
       const geojson = await fetchDistrictGeoJSON();
-      downloadFile(JSON.stringify(geojson, null, 2), "district_boundaries.geojson", "application/json");
+      downloadFile(JSON.stringify(geojson, null, 2), "pakistan-climate-analytics-district-boundaries.geojson", "application/json");
     } catch (error) {
       console.error(error);
       alert("Failed to download boundaries."); // eslint-disable-line no-alert
@@ -201,7 +201,7 @@ export const DataDocsPage = () => {
         value: row.value ?? "",
       }));
       if (format === "json") {
-        downloadFile(JSON.stringify(rows, null, 2), `${label}_latest.json`, "application/json");
+        downloadFile(JSON.stringify(rows, null, 2), `pakistan-climate-analytics-${label}-latest.json`, "application/json");
         return;
       }
       const header = "district_id,district_name,date,value";
@@ -216,7 +216,7 @@ export const DataDocsPage = () => {
           ].join(","),
         ),
       ].join("\n");
-      downloadFile(csv, `${label}_latest.csv`, "text/csv");
+      downloadFile(csv, `pakistan-climate-analytics-${label}-latest.csv`, "text/csv");
     } catch (error) {
       console.error(error);
       alert("Failed to download snapshot."); // eslint-disable-line no-alert

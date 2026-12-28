@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { ClimateAnomalySection } from "../../components/overview/ClimateAnomalySection";
 import { DashboardShell } from "../../layout/DashboardShell";
 import "./LandingPage.css";
 
@@ -90,17 +91,12 @@ const FeaturePreview = ({ visual }: { visual: string }) => {
           <span>Monitoring overview</span>
           <span className="home-preview__status"><span className="home-preview__status-dot" /> Ready to explore</span>
         </div>
-        <video
+        <img
           className="home-preview__monitoring-video"
-          autoPlay
-          loop
-          muted
-          playsInline
-          preload="metadata"
+          src="/videos/Monitoring_Page_web.gif"
+          alt=""
           aria-hidden="true"
-        >
-          <source src="/videos/Monitoring_Page_web.mp4" type="video/mp4" />
-        </video>
+        />
         <p className="home-preview__caption">District-level climate signals across Pakistan</p>
       </div>
     );
@@ -161,20 +157,13 @@ const FeaturePreview = ({ visual }: { visual: string }) => {
           <span className="home-preview__tag"><MapPinned size={13} /> Map view</span>
         </div>
         <div className="home-preview__map">
-          <video
+          <img
             className="home-preview__map-video"
-            autoPlay
-            loop
-            muted
-            controls
-            playsInline
-            preload="metadata"
-            aria-label="Play the rainfall, flood, and temperature map preview"
-          >
-            <source src="/videos/Pakistan_Climate_Maps_web.mp4" type="video/mp4" />
-          </video>
+            src="/videos/Pakistan_Climate_Maps_web.gif"
+            alt="Animated preview of rainfall, flood, and temperature maps"
+          />
         </div>
-        <p className="home-preview__caption">Play to explore rainfall, flood, and temperature maps</p>
+        <p className="home-preview__caption">Explore rainfall, flood, and temperature maps</p>
       </div>
     );
   }
@@ -187,17 +176,12 @@ const FeaturePreview = ({ visual }: { visual: string }) => {
       </div>
       <div className="home-preview__overview-layout">
         <div className="home-preview__overview-map">
-          <video
+          <img
             className="home-preview__map-video"
-            autoPlay
-            loop
-            muted
-            playsInline
-            preload="metadata"
+            src="/videos/Overview_Page_web.gif"
+            alt=""
             aria-hidden="true"
-          >
-            <source src="/videos/Overview_Page_web.mp4" type="video/mp4" />
-          </video>
+          />
           <span className="home-preview__map-label">National view</span>
         </div>
         <div className="home-preview__overview-notes">
@@ -213,7 +197,7 @@ const FeaturePreview = ({ visual }: { visual: string }) => {
 };
 
 const ClimateMotionCard = () => (
-  <section className="portal-home__video-card" aria-label="Pakistan climate portal preview">
+  <section className="portal-home__video-card" aria-label="Pakistan Climate Analytics preview">
     <div className="portal-home__video-card-header">
       <span className="portal-home__video-card-kicker"><span /> CLIMATE IN MOTION</span>
       <span className="portal-home__video-card-label"> preview</span>
@@ -222,7 +206,7 @@ const ClimateMotionCard = () => (
       <img
         className="portal-home__video-image"
         src="/videos/Pakistan_Climate_Portal_Promo_1280_HD.gif"
-        alt="Animated promotional preview for the Pakistan Climate Portal"
+        alt="Animated promotional preview for Pakistan Climate Analytics"
       />
     </div>
     <div className="portal-home__video-card-footer">
@@ -239,7 +223,7 @@ export const LandingPage = () => (
     <div className="portal-home">
       <section className="portal-home__hero" aria-labelledby="home-title">
         <div className="portal-home__hero-copy">
-          <p className="portal-home__eyebrow"><span /> Pakistan Climate Watch</p>
+          <p className="portal-home__eyebrow"><span /> Pakistan Climate Analytics</p>
           <h1 id="home-title">Explore Pakistan's climate.</h1>
           <p className="portal-home__intro">
             Explore temperature, rainfall, drought and vegetation. Compare areas, analyze
@@ -264,9 +248,33 @@ export const LandingPage = () => (
               This portal shows climate data over time. It does not provide daily weather forecasts.          </div>
         </div>
         <div className="portal-home__hero-art"><ClimateMotionCard /></div>
-        <a className="portal-home__scroll-cue" href="#overview">
-          Scroll to explore <ArrowDown size={15} />
+        <a className="portal-home__scroll-cue" href="#anomaly-preview">
+          Scroll to today’s anomaly <ArrowDown size={15} />
         </a>
+      </section>
+
+      <section
+        id="anomaly-preview"
+        className="portal-home__anomaly-screen"
+        aria-labelledby="home-anomaly-title"
+      >
+        <div className="portal-home__anomaly-heading">
+          <div>
+            <p className="portal-home__eyebrow">
+              <span /> Daily climate analysis
+            </p>
+            <h2 id="home-anomaly-title">Where does today’s Lahore value stand?</h2>
+            <p>
+              See today’s anomaly against the same calendar date in the historical sample.
+            </p>
+          </div>
+          <Link to="/anomalies" className="portal-home__button portal-home__button--primary">
+            Full anomaly analysis <ArrowRight size={17} />
+          </Link>
+        </div>
+        <div className="portal-home__anomaly-chart">
+          <ClimateAnomalySection compactPreview />
+        </div>
       </section>
 
       {sections.map(({ id, number, title, label, description, points, action, to, icon: Icon, visual }, index) => (
@@ -300,7 +308,19 @@ export const LandingPage = () => (
       ))}
 
       <footer className="portal-home__footer">
-        <Link to="/" className="portal-home__footer-brand">Pakistan Climate Watch</Link>
+        <div className="portal-home__footer-attribution">
+          <img
+            src="/scd-logo.jpg"
+            alt="Smart Sensing for Climate and Development logo"
+            className="portal-home__footer-logo"
+          />
+          <div className="portal-home__footer-attribution-copy">
+            <Link to="/" className="portal-home__footer-brand">Pakistan Climate Analytics</Link>
+            <p>Center for Geographical Information System (CGIS)</p>
+            <p>Smart Sensing for Climate and Development (SCD)</p>
+            <p>University of the Punjab (PU)</p>
+          </div>
+        </div>
         <span>Understand local conditions and how they change over time.</span>
         <Link to="/data" className="portal-home__footer-link">Data & documentation <ArrowRight size={15} /></Link>
       </footer>

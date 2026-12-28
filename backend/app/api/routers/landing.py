@@ -16,6 +16,6 @@ async def landing_summary():
     return {
         "variables_available": len(CLIMATE_VARIABLES),
         "indices_available": len(CLIMATE_INDICES),
-        "highlight": "Pakistan Climate Data Portal API is online.",
+        "highlight": "Pakistan Climate Analytics API is online.",
     }
 

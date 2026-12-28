@@ -16,8 +16,10 @@ import { useExploreState } from "../../hooks/useExploreState";
 import { useSnapshotLayer } from "../../hooks/useSnapshotLayer";
 import { useDashboardStore } from "../../state/dashboardStore";
 import { fetchTimeSeries } from "../../services/exploreApi";
+import { fetchDistrictDemographics } from "../../services/regionApi";
 import type { TimeSeriesPoint } from "../../types/timeseries";
 import type { ClimateIndexOption, VariableOption } from "../../types/timeseries";
+import type { DistrictDemographics } from "../../types/regions";
 import { getSpatialLegend, SpatialModule } from "../../components/dashboard/SpatialModule";
 import type {
   SpatialLegend,
@@ -36,7 +38,8 @@ type SpatialOption = {
   kind: "variable" | "index";
 };
 
-type RangePreset = "6m" | "1y" | "2y" | "all";
+type RangePreset = "1y" | "5y" | "all";
+type DistrictAnalyticsTab = "timeseries" | "analytics";
 type SelectOption = { value: string; label: string };
 
 const toIsoDate = (value?: string) => {
@@ -221,7 +224,7 @@ const createVectorMapPdf = (details: VectorPdfDetails): Blob => {
 
   rect(0, pageHeight - 106, pageWidth, 106, "#f8fafc");
   rect(0, pageHeight - 106, pageWidth, 3, "#137d75");
-  addText("PAKISTAN CLIMATE WATCH", margin, pageHeight - 31, 8, "#137d75", "F2");
+  addText("PAKISTAN CLIMATE ANALYTICS", margin, pageHeight - 31, 8, "#137d75", "F2");
   addText("SPATIAL MAP REPORT", pageWidth - margin - 100, pageHeight - 31, 7, "#64748b", "F2");
   addText(details.title, margin, pageHeight - 57, 17, "#0f172a", "F2");
   addText(details.subtitle, margin, pageHeight - 75, 8.5, "#475569");
@@ -393,7 +396,7 @@ const createVectorMapPdf = (details: VectorPdfDetails): Blob => {
     "#475569",
   );
   addText(
-    `Prepared by Pakistan Climate Watch | Generated ${details.generatedAt}`,
+    `Prepared by Pakistan Climate Analytics | Generated ${details.generatedAt}`,
     margin,
     15,
     6.4,
@@ -563,12 +566,19 @@ export const SpatialPage = () => {
   const [dateMode, setDateMode] = useState<"auto" | "manual">("auto");
   const [provinceFilter, setProvinceFilter] = useState<string>("");
   const [districtFilter, setDistrictFilter] = useState<string>("");
-  const [modalOpen, setModalOpen] = useState(false);
-  const [modalVariableId, setModalVariableId] = useState(VARIABLE_FALLBACK);
-  const [rangePreset, setRangePreset] = useState<RangePreset>("1y");
+  const [districtPanelOpen, setDistrictPanelOpen] = useState(false);
+  const [districtChartOpen, setDistrictChartOpen] = useState(false);
+  const [chartVariableId, setChartVariableId] = useState(VARIABLE_FALLBACK);
+  const [rangePreset, setRangePreset] = useState<RangePreset>("5y");
+  const [activeAnalyticsTab, setActiveAnalyticsTab] =
+    useState<DistrictAnalyticsTab>("timeseries");
   const [series, setSeries] = useState<TimeSeriesPoint[]>([]);
   const [seriesLoading, setSeriesLoading] = useState(false);
   const [seriesError, setSeriesError] = useState<string>();
+  const [districtDemographics, setDistrictDemographics] =
+    useState<DistrictDemographics | null>(null);
+  const [demographicsLoading, setDemographicsLoading] = useState(false);
+  const [demographicsError, setDemographicsError] = useState<string>();
   const [showDensityLayer, setShowDensityLayer] = useState(false);
   const vectorDataRef = useRef<SpatialVectorExportData>();
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -597,7 +607,7 @@ export const SpatialPage = () => {
       const activeRegion = exportData.selectedRegion ?? selectedRegion;
       const regionLabel = activeRegion?.name || "Pakistan";
       const safeName = regionLabel.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-      const filename = `climate-${safeName}-${variableId}-${normalizedDate || "latest"}.pdf`;
+      const filename = `pakistan-climate-analytics-${safeName}-${variableId}-${normalizedDate || "latest"}.pdf`;
 
       const values = (snapshotLayer.data?.snapshots ?? [])
         .map((snapshot) =>
@@ -636,8 +646,8 @@ export const SpatialPage = () => {
       const source = showDensityLayer
         ? "Pakistan Census 2023 (PBS)"
         : variableMeta?.source === "Derived"
-          ? "Pakistan Climate Watch (derived climate index)"
-          : variableMeta?.source ?? "Pakistan Climate Watch dataset";
+          ? "Pakistan Climate Analytics (derived climate index)"
+          : variableMeta?.source ?? "Pakistan Climate Analytics dataset";
 
       const pdf = createVectorMapPdf({
         data: exportData,
@@ -696,8 +706,8 @@ export const SpatialPage = () => {
   const variableMeta: SpatialOption | undefined = spatialOptions.find(
     (item) => item.id === variableId,
   );
-  const modalVariableMeta: SpatialOption | undefined = spatialOptions.find(
-    (item) => item.id === modalVariableId,
+  const chartVariableMeta: SpatialOption | undefined = spatialOptions.find(
+    (item) => item.id === chartVariableId,
   );
 
   const normalizedDate = toIsoDate(targetDate);
@@ -714,11 +724,11 @@ export const SpatialPage = () => {
 
   useEffect(() => {
     if (!spatialOptions.length) return;
-    const exists = spatialOptions.some((item) => item.id === modalVariableId);
+    const exists = spatialOptions.some((item) => item.id === chartVariableId);
     if (!exists) {
-      setModalVariableId(spatialOptions[0].id);
+      setChartVariableId(spatialOptions[0].id);
     }
-  }, [spatialOptions, modalVariableId]);
+  }, [spatialOptions, chartVariableId]);
 
   const handleProvinceChange = (value: string) => {
     setProvinceFilter(value);
@@ -800,7 +810,7 @@ export const SpatialPage = () => {
   useEffect(() => {
     if (!selectedRegion) return;
     if (selectedRegion.level === "district") {
-      setModalVariableId(variableId);
+      setChartVariableId(variableId);
       const district = explore.options?.districts.find(
         (d) => String(d.district_id) === selectedRegion.code,
       );
@@ -824,7 +834,7 @@ export const SpatialPage = () => {
     if (Number.isNaN(end.getTime())) {
       return { start: undefined, end: undefined };
     }
-    const months = preset === "6m" ? 6 : preset === "1y" ? 12 : 24;
+    const months = preset === "5y" ? 60 : 12;
     const start = subMonths(end, months);
     return {
       start: start.toISOString().split("T")[0],
@@ -833,7 +843,7 @@ export const SpatialPage = () => {
   };
 
   useEffect(() => {
-    if (!modalOpen || selectedRegion?.level !== "district") return;
+    if (!districtChartOpen || selectedRegion?.level !== "district") return;
     let active = true;
     const range = resolveRange(rangePreset);
     setSeriesLoading(true);
@@ -841,7 +851,7 @@ export const SpatialPage = () => {
     fetchTimeSeries({
       district_id: selectedRegion.code,
       data_id: selectedRegion.data_id ?? undefined,
-      variable_id: modalVariableId,
+      variable_id: chartVariableId,
       start_date: range.start,
       end_date: range.end,
     })
@@ -859,7 +869,29 @@ export const SpatialPage = () => {
     return () => {
       active = false;
     };
-  }, [modalOpen, selectedRegion, modalVariableId, rangePreset, latestAvailableDate]);
+  }, [districtChartOpen, selectedRegion, chartVariableId, rangePreset, latestAvailableDate]);
+
+  useEffect(() => {
+    if (!districtPanelOpen || selectedRegion?.level !== "district") return;
+    let active = true;
+    setDistrictDemographics(null);
+    setDemographicsLoading(true);
+    setDemographicsError(undefined);
+    fetchDistrictDemographics(selectedRegion.code)
+      .then((data) => {
+        if (active) setDistrictDemographics(data);
+      })
+      .catch((error) => {
+        console.error("Failed to load district demographics:", error);
+        if (active) setDemographicsError("Population details could not be loaded.");
+      })
+      .finally(() => {
+        if (active) setDemographicsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [districtPanelOpen, selectedRegion]);
 
   const sortedSeries = useMemo(() => {
     if (!series.length) return [];
@@ -872,6 +904,23 @@ export const SpatialPage = () => {
     const sum = sortedSeries.reduce((acc, p) => acc + p.value, 0);
     return sum / sortedSeries.length;
   }, [sortedSeries]);
+  const seriesExtremes = useMemo(() => {
+    if (!sortedSeries.length) return undefined;
+    return sortedSeries.reduce(
+      (extremes, point) => ({
+        min: Math.min(extremes.min, point.value),
+        max: Math.max(extremes.max, point.value),
+      }),
+      { min: sortedSeries[0].value, max: sortedSeries[0].value },
+    );
+  }, [sortedSeries]);
+  const selectedDistrictSnapshot = snapshotLayer.data?.snapshots.find(
+    (snapshot) => String(snapshot.district_id) === selectedRegion?.code,
+  );
+  const populationDensity =
+    districtDemographics && districtDemographics.area_sqkm > 0
+      ? districtDemographics.population / districtDemographics.area_sqkm
+      : undefined;
 
   /**
    * Generate context-aware trend label based on variable type.
@@ -887,7 +936,7 @@ export const SpatialPage = () => {
     
     if (Math.abs(diff) < 0.01) return "→ Steady";
     
-    const varId = modalVariableId.toLowerCase();
+    const varId = chartVariableId.toLowerCase();
     const isIncreasing = diff > 0;
     const arrow = isIncreasing ? "↑" : "↓";
     
@@ -908,27 +957,31 @@ export const SpatialPage = () => {
     
     // Default: just show direction
     return `${arrow} ${isIncreasing ? "Increasing" : "Decreasing"}`;
-  }, [sortedSeries, modalVariableId]);
+  }, [sortedSeries, chartVariableId]);
 
   useEffect(() => {
-    if (!modalOpen) return;
+    if (!districtPanelOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setModalOpen(false);
+      if (e.key === "Escape") {
+        setDistrictPanelOpen(false);
+        setDistrictChartOpen(false);
+      }
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [modalOpen]);
+  }, [districtPanelOpen]);
 
   const quickSwitch = (id: string) => {
-    setModalVariableId(id);
+    setChartVariableId(id);
   };
 
   const rangeButtons: { id: RangePreset; label: string }[] = [
-    { id: "6m", label: "6 months" },
     { id: "1y", label: "1 year" },
-    { id: "2y", label: "2 years" },
+    { id: "5y", label: "5 years" },
     { id: "all", label: "All time" },
   ];
+  const averageLabel =
+    rangePreset === "all" ? "All-time average" : `${rangePreset === "5y" ? "5-year" : "1-year"} average`;
 
   const controlsBar = (
     <section className="spatial-controls-bar">
@@ -936,45 +989,41 @@ export const SpatialPage = () => {
         <div className="spatial-controls">
           <div className="spatial-control-group">
             <span className="spatial-control-label">Choose a location</span>
-          <div className="flex items-center gap-2 rounded-2xl border border-gray-300/70 bg-white/80 px-2 py-1 shadow-sm dark:border-slate-700/70 dark:bg-slate-950/35">
-            <span className="inline-flex h-7 w-7 items-center justify-center rounded-xl bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-              <MapPin className="h-4 w-4" />
-            </span>
-
-            <div className="flex items-end">
+            <div className="spatial-location-control">
+              <div className="spatial-location-fields">
               <div className="spatial-location-field">
                 <span className="spatial-location-label">Province</span>
-              <CommandSelect
-                value={provinceFilter}
-                options={provinceSelectOptions}
-                placeholder={explore.loading ? "Loading provinces…" : "Select province…"}
-                disabled={!provinceSelectOptions.length}
-                onChange={(val) => handleProvinceChange(val)}
-                ariaLabel="Choose a province"
-                buttonClassName="w-[170px] sm:w-[200px]"
-              />
+                  <CommandSelect
+                    value={provinceFilter}
+                    options={provinceSelectOptions}
+                    placeholder={explore.loading ? "Loading provinces…" : "Select province…"}
+                    disabled={!provinceSelectOptions.length}
+                    onChange={(val) => handleProvinceChange(val)}
+                    ariaLabel="Choose a province"
+                    buttonClassName="w-full"
+                  />
               </div>
 
-              <div className="mx-2 h-6 w-px bg-gray-200/70 dark:bg-slate-800/70" />
+                <div className="spatial-location-divider" aria-hidden="true" />
 
               <div className="spatial-location-field">
                 <span className="spatial-location-label">District</span>
-              <CommandSelect
-                value={districtFilter}
-                options={districtSelectOptions}
-                placeholder={
-                  !provinceFilter
-                    ? "Select district…"
-                    : explore.loading
-                      ? "Loading districts…"
-                      : "Select district…"
-                }
-                disabled={!provinceFilter || !districtSelectOptions.length}
-                onChange={(val) => handleDistrictChange(val)}
-                ariaLabel="Choose a district"
-                buttonClassName="w-[200px] sm:w-[240px]"
-                menuAlign="right"
-              />
+                  <CommandSelect
+                    value={districtFilter}
+                    options={districtSelectOptions}
+                    placeholder={
+                      !provinceFilter
+                        ? "Select district…"
+                        : explore.loading
+                          ? "Loading districts…"
+                          : "Select district…"
+                    }
+                    disabled={!provinceFilter || !districtSelectOptions.length}
+                    onChange={(val) => handleDistrictChange(val)}
+                    ariaLabel="Choose a district"
+                    buttonClassName="w-full"
+                    menuAlign="right"
+                  />
               </div>
             </div>
 
@@ -1006,7 +1055,10 @@ export const SpatialPage = () => {
               id="spatial-variable"
               className="spatial-control-select"
               value={variableId}
-              onChange={(event) => setVariableId(event.target.value)}
+              onChange={(event) => {
+                setVariableId(event.target.value);
+                setShowDensityLayer(false);
+              }}
               disabled={!spatialOptions.length}
             >
               {spatialOptions.map((variable) => (
@@ -1018,7 +1070,7 @@ export const SpatialPage = () => {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 md:justify-end">
+        <div className="spatial-utility-controls flex flex-wrap items-center gap-2 md:justify-end">
           <button
             type="button"
             onClick={downloadMap}
@@ -1070,9 +1122,6 @@ export const SpatialPage = () => {
         <div>
           <p className="spatial-help__eyebrow">Climate map explorer</p>
           <h2 className="spatial-help__title">Explore climate conditions by location</h2>
-          <p className="spatial-help__copy">
-            1. Choose a province, then a district. 2. Pick a climate measure and date. The map and colors update to show conditions for that area.
-          </p>
         </div>
         <div className="spatial-help__status">
           <span className="spatial-help__status-label">Area shown</span>
@@ -1090,7 +1139,11 @@ export const SpatialPage = () => {
           targetDate={normalizedDate}
           fullBleed
           showHeader={false}
-          onOpenModal={() => setModalOpen(true)}
+          onDistrictSelect={() => {
+            setDistrictChartOpen(false);
+            setActiveAnalyticsTab("timeseries");
+            setDistrictPanelOpen(true);
+          }}
           snapshots={snapshotLayer.data}
           snapshotsLoading={snapshotLayer.loading}
           snapshotsError={snapshotLayer.error}
@@ -1102,18 +1155,14 @@ export const SpatialPage = () => {
             vectorDataRef.current = data;
           }}
         />
-        {/* Inspector removed for cleaner full-screen map; modal handles details */}
-        {modalOpen && selectedRegion?.level === "district" && (
-          <div className="spatial-modal__backdrop" onClick={() => setModalOpen(false)}>
-            <div
-              className="spatial-modal"
-              onClick={(event) => event.stopPropagation()}
-              role="dialog"
-              aria-modal="true"
-            >
+        {districtPanelOpen && selectedRegion?.level === "district" && (
+          <aside
+            className="spatial-district-panel"
+            aria-labelledby="spatial-district-panel-title"
+          >
               <header className="spatial-modal__header">
                 <div>
-                  <h3>{selectedRegion.name}</h3>
+                  <h3 id="spatial-district-panel-title">{selectedRegion.name}</h3>
                   <p>{(() => {
                     const district = explore.options?.districts.find(
                       (d) => String(d.district_id) === selectedRegion.code,
@@ -1126,17 +1175,89 @@ export const SpatialPage = () => {
                     return province?.province_name ?? "District";
                   })()}</p>
                 </div>
-                <button type="button" onClick={() => setModalOpen(false)}>
+                <button
+                  type="button"
+                  aria-label="Close district details"
+                  onClick={() => {
+                    setDistrictPanelOpen(false);
+                    setDistrictChartOpen(false);
+                  }}
+                >
                   ×
                 </button>
               </header>
 
+              {!districtChartOpen ? (
+                <div className="spatial-district-panel__content">
+                  <div className="spatial-district-panel__measure">
+                    <span>{showDensityLayer ? "Population density" : variableMeta?.name ?? "Selected measure"}</span>
+                    <strong>
+                      {typeof (showDensityLayer ? populationDensity : selectedDistrictSnapshot?.value) === "number"
+                        ? `${Number(showDensityLayer ? populationDensity : selectedDistrictSnapshot?.value).toFixed(2)}${showDensityLayer ? " people/km²" : variableMeta?.unit ? ` ${variableMeta.unit}` : ""}`
+                        : "No data"}
+                    </strong>
+                    <small>
+                      {showDensityLayer
+                        ? "Source: Pakistan Census 2023"
+                        : `Data date: ${selectedDistrictSnapshot?.date ?? snapshotLayer.data?.resolved_date ?? "Latest available"}`}
+                    </small>
+                  </div>
+                  <div className="spatial-modal__stats spatial-district-panel__demographics">
+                    <div>
+                      <p>Population (2023 census)</p>
+                      <strong>
+                        {demographicsLoading
+                          ? "Loading…"
+                          : districtDemographics?.population.toLocaleString() ?? "—"}
+                      </strong>
+                    </div>
+                    <div>
+                      <p>Area</p>
+                      <strong>
+                        {districtDemographics
+                          ? `${districtDemographics.area_sqkm.toLocaleString()} km²`
+                          : "—"}
+                      </strong>
+                    </div>
+                    <div>
+                      <p>Population density</p>
+                      <strong>
+                        {populationDensity !== undefined
+                          ? `${Math.round(populationDensity).toLocaleString()} people/km²`
+                          : "—"}
+                      </strong>
+                    </div>
+                  </div>
+                  {demographicsError ? (
+                    <p className="spatial-modal__data-error">{demographicsError}</p>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="spatial-popup__action spatial-district-panel__chart-button"
+                    onClick={() => {
+                      setActiveAnalyticsTab("timeseries");
+                      setDistrictChartOpen(true);
+                    }}
+                  >
+                    <span className="spatial-popup__action-icon">📈</span>
+                    <span>View 5-year chart</span>
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="spatial-district-panel__back"
+                    onClick={() => setDistrictChartOpen(false)}
+                  >
+                    ← District details
+                  </button>
               <div className="spatial-modal__controls">
                 <label>
                   Variable
                   <select
-                    value={modalVariableId}
-                    onChange={(event) => setModalVariableId(event.target.value)}
+                    value={chartVariableId}
+                    onChange={(event) => setChartVariableId(event.target.value)}
                   >
                     {spatialOptions.map((option) => (
                       <option key={option.id} value={option.id}>
@@ -1159,53 +1280,154 @@ export const SpatialPage = () => {
                 </div>
               </div>
 
-              <div className="spatial-modal__chart">
-                {seriesLoading ? (
-                  <p>Loading time series…</p>
-                ) : seriesError ? (
-                  <p>{seriesError}</p>
-                ) : sortedSeries.length === 0 ? (
-                  <p>No data available.</p>
-                ) : (
-                  <ResponsiveContainer width="100%" height={220}>
-                    <LineChart data={sortedSeries} margin={{ bottom: 52 }}>
-                      <XAxis dataKey="date" tick={<ChartXAxisTick mode="monthYear" />} interval="preserveStartEnd" tickMargin={4} />
-                      <YAxis />
-                      <Tooltip
-                        labelFormatter={(label) => format(new Date(label as string), "MMM d, yyyy")}
-                        formatter={(value: any) => [
-                          `${Number(value).toFixed(2)}${modalVariableMeta?.unit ? ` ${modalVariableMeta.unit}` : ""}`,
-                          modalVariableMeta?.name ?? "Value",
-                        ]}
-                      />
-                      <Line type="monotone" dataKey="value" stroke="#6366f1" strokeWidth={2} dot={false} />
-                    </LineChart>
-                  </ResponsiveContainer>
-                )}
+              <div className="spatial-modal__tabs" role="tablist" aria-label="District analysis">
+                <button
+                  type="button"
+                  role="tab"
+                  id="district-timeseries-tab"
+                  aria-selected={activeAnalyticsTab === "timeseries"}
+                  className={activeAnalyticsTab === "timeseries" ? "is-active" : ""}
+                  onClick={() => setActiveAnalyticsTab("timeseries")}
+                >
+                  Time series
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  id="district-analytics-tab"
+                  aria-selected={activeAnalyticsTab === "analytics"}
+                  className={activeAnalyticsTab === "analytics" ? "is-active" : ""}
+                  onClick={() => setActiveAnalyticsTab("analytics")}
+                >
+                  District analytics
+                </button>
               </div>
 
-              <div className="spatial-modal__stats">
-                <div>
-                  <p>Current</p>
-                  <strong>
-                    {currentPoint
-                      ? `${currentPoint.value.toFixed(2)}${modalVariableMeta?.unit ? ` ${modalVariableMeta.unit}` : ""}`
-                      : "—"}
-                  </strong>
-                </div>
-                <div>
-                  <p>Average</p>
-                  <strong>
-                    {averageValue !== undefined
-                      ? `${averageValue.toFixed(2)}${modalVariableMeta?.unit ? ` ${modalVariableMeta.unit}` : ""}`
-                      : "—"}
-                  </strong>
-                </div>
-                <div>
-                  <p>Trend</p>
-                  <strong>{trendLabel}</strong>
-                </div>
-              </div>
+              {activeAnalyticsTab === "timeseries" ? (
+                <>
+                  <div
+                    className="spatial-modal__chart"
+                    id="district-timeseries-panel"
+                    role="tabpanel"
+                    aria-labelledby="district-timeseries-tab"
+                  >
+                    {seriesLoading ? (
+                      <p>Loading time series…</p>
+                    ) : seriesError ? (
+                      <p>{seriesError}</p>
+                    ) : sortedSeries.length === 0 ? (
+                      <p>No data available.</p>
+                    ) : (
+                      <ResponsiveContainer width="100%" height={220}>
+                        <LineChart data={sortedSeries} margin={{ bottom: 52 }}>
+                          <XAxis dataKey="date" tick={<ChartXAxisTick mode="monthYear" />} interval="preserveStartEnd" tickMargin={4} />
+                          <YAxis />
+                          <Tooltip
+                            labelFormatter={(label) => format(new Date(label as string), "MMM d, yyyy")}
+                            formatter={(value: any) => [
+                              `${Number(value).toFixed(2)}${chartVariableMeta?.unit ? ` ${chartVariableMeta.unit}` : ""}`,
+                              chartVariableMeta?.name ?? "Value",
+                            ]}
+                          />
+                          <Line type="monotone" dataKey="value" stroke="#6366f1" strokeWidth={2} dot={false} />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    )}
+                  </div>
+
+                  <div className="spatial-modal__stats">
+                    <div>
+                      <p>Latest in chart</p>
+                      <strong>
+                        {currentPoint
+                          ? `${currentPoint.value.toFixed(2)}${chartVariableMeta?.unit ? ` ${chartVariableMeta.unit}` : ""}`
+                          : "—"}
+                      </strong>
+                    </div>
+                    <div>
+                      <p>Average</p>
+                      <strong>
+                        {averageValue !== undefined
+                          ? `${averageValue.toFixed(2)}${chartVariableMeta?.unit ? ` ${chartVariableMeta.unit}` : ""}`
+                          : "—"}
+                      </strong>
+                    </div>
+                    <div>
+                      <p>Trend</p>
+                      <strong>{trendLabel}</strong>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <section
+                  className="spatial-modal__analytics"
+                  id="district-analytics-panel"
+                  role="tabpanel"
+                  aria-labelledby="district-analytics-tab"
+                >
+                  <div className="spatial-modal__stats">
+                    <div>
+                      <p>Latest map value · {variableMeta?.name ?? variableId}</p>
+                      <strong>
+                        {selectedDistrictSnapshot?.value != null
+                          ? `${Number(selectedDistrictSnapshot.value).toFixed(2)}${variableMeta?.unit ? ` ${variableMeta.unit}` : ""}`
+                          : "—"}
+                      </strong>
+                    </div>
+                    <div>
+                      <p>{averageLabel}</p>
+                      <strong>
+                        {averageValue !== undefined
+                          ? `${averageValue.toFixed(2)}${chartVariableMeta?.unit ? ` ${chartVariableMeta.unit}` : ""}`
+                          : "—"}
+                      </strong>
+                    </div>
+                    <div>
+                      <p>Trend</p>
+                      <strong>{trendLabel}</strong>
+                    </div>
+                    <div>
+                      <p>Minimum / maximum</p>
+                      <strong>
+                        {seriesExtremes
+                          ? `${seriesExtremes.min.toFixed(2)} / ${seriesExtremes.max.toFixed(2)}${chartVariableMeta?.unit ? ` ${chartVariableMeta.unit}` : ""}`
+                          : "—"}
+                      </strong>
+                    </div>
+                    <div>
+                      <p>Time-series observations</p>
+                      <strong>{sortedSeries.length.toLocaleString()}</strong>
+                    </div>
+                    <div>
+                      <p>Population (2023 census)</p>
+                      <strong>
+                        {demographicsLoading
+                          ? "Loading…"
+                          : districtDemographics?.population.toLocaleString() ?? "—"}
+                      </strong>
+                    </div>
+                    <div>
+                      <p>Area</p>
+                      <strong>
+                        {districtDemographics
+                          ? `${districtDemographics.area_sqkm.toLocaleString()} km²`
+                          : "—"}
+                      </strong>
+                    </div>
+                    <div>
+                      <p>Population density</p>
+                      <strong>
+                        {populationDensity !== undefined
+                          ? `${Math.round(populationDensity).toLocaleString()} people/km²`
+                          : "—"}
+                      </strong>
+                    </div>
+                  </div>
+                  {demographicsError ? (
+                    <p className="spatial-modal__data-error">{demographicsError}</p>
+                  ) : null}
+                </section>
+              )}
 
               <div className="spatial-modal__quick">
                 <span>Quick switch:</span>
@@ -1221,8 +1443,9 @@ export const SpatialPage = () => {
                     </button>
                   ))}
               </div>
-            </div>
-          </div>
+                  </>
+              )}
+          </aside>
         )}
       </div>
     </section>

@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import type { DistrictDetail, DistrictSnapshotResponse } from "../../types/regions";
-import type { DistrictOption, TimeSeriesPoint } from "../../types/timeseries";
+import type { TimeSeriesPoint } from "../../types/timeseries";
 import { useExploreState } from "../../hooks/useExploreState";
 import { useDashboardStore } from "../../state/dashboardStore";
 import { fetchDistrictSnapshots } from "../../services/regionApi";
+import {
+  MonitoringAlertMap,
+  type MonitoringMapDistrict,
+} from "./MonitoringAlertMap";
 import "./dashboard-modules.css";
 
 type Props = {
@@ -26,13 +30,7 @@ type TableRow = {
 };
 
 type ProblemType = "drought" | "heat" | "veg" | "cold";
-type ProblemStatus = "urgent" | "warning" | "normal";
-
-const severityRank: Record<ProblemStatus, number> = {
-  urgent: 3,
-  warning: 2,
-  normal: 1,
-};
+type ProblemStatus = "urgent" | "warning" | "normal" | "no-data";
 
 const toNumber = (value: unknown): number | undefined => {
   if (typeof value !== "number") return undefined;
@@ -40,7 +38,7 @@ const toNumber = (value: unknown): number | undefined => {
 };
 
 const droughtStatus = (spi3?: number): ProblemStatus => {
-  if (spi3 === undefined) return "normal";
+  if (spi3 === undefined) return "no-data";
   if (spi3 <= -2.0) return "urgent";
   if (spi3 <= -1.0) return "warning";
   return "normal";
@@ -57,18 +55,18 @@ const vegetationStatus = (vci?: number, ndvi?: number): ProblemStatus => {
     if (ndvi <= 0.3) return "warning";
     return "normal";
   }
-  return "normal";
+  return "no-data";
 };
 
 const heatStatus = (tempMax?: number): ProblemStatus => {
-  if (tempMax === undefined) return "normal";
+  if (tempMax === undefined) return "no-data";
   if (tempMax >= 40) return "urgent";
   if (tempMax >= 38) return "warning";
   return "normal";
 };
 
 const coldStatus = (tempMin?: number): ProblemStatus => {
-  if (tempMin === undefined) return "normal";
+  if (tempMin === undefined) return "no-data";
   if (tempMin <= 5) return "urgent";
   if (tempMin <= 10) return "warning";
   return "normal";
@@ -83,7 +81,10 @@ const statusForType = (type: ProblemType, row: TableRow): ProblemStatus => {
 
 const needsAttentionAny = (row: TableRow): boolean => {
   const types: ProblemType[] = ["drought", "heat", "veg", "cold"];
-  return types.some((t) => statusForType(t, row) !== "normal");
+  return types.some((type) => {
+    const status = statusForType(type, row);
+    return status === "urgent" || status === "warning";
+  });
 };
 
 const labelForType = (type: ProblemType): string => {
@@ -98,6 +99,13 @@ const metricLabelForType = (type: ProblemType): string => {
   if (type === "heat") return "Temp Max (°C)";
   if (type === "veg") return "VCI (%)";
   return "Temp Min (°C)";
+};
+
+const metricForType = (type: ProblemType, row: TableRow): number | undefined => {
+  if (type === "drought") return row.spi3;
+  if (type === "heat") return row.tempMax;
+  if (type === "veg") return row.vci ?? row.ndvi;
+  return row.tempMin;
 };
 
 const descriptionForType = (type: ProblemType): string => {
@@ -148,10 +156,9 @@ export const MonitoringMatrix = ({
   activeVariable,
 }: Props) => {
   const explore = useExploreState();
-  const { selectedRegion, activeProvinceId, setSelectedRegion, setAlertsOnly } = useDashboardStore((state) => ({
+  const { selectedRegion, activeProvinceId, setAlertsOnly } = useDashboardStore((state) => ({
     selectedRegion: state.selectedRegion,
     activeProvinceId: state.activeProvinceId,
-    setSelectedRegion: state.setSelectedRegion,
     setAlertsOnly: state.setAlertsOnly,
   }));
   const latestValues = detail?.latest_values ?? [];
@@ -218,28 +225,17 @@ export const MonitoringMatrix = ({
     });
   }
 
-  const [tableRows, setTableRows] = useState<TableRow[]>([]);
   const [allTableRows, setAllTableRows] = useState<TableRow[]>([]);
   const [tableLoading, setTableLoading] = useState(true);
   const [tableError, setTableError] = useState<string>();
   const [tableReloadKey, setTableReloadKey] = useState(0);
   const [activeType, setActiveType] = useState<ProblemType>("drought");
-  const [showAllDistricts, setShowAllDistricts] = useState(false);
   const [snapshotDateByVar, setSnapshotDateByVar] = useState<Record<string, string>>({});
 
   const provinceNameById = useMemo(() => {
     const entries = explore.options?.provinces?.map((p) => [p.province_id, p.province_name] as const) ?? [];
     return new Map(entries);
   }, [explore.options?.provinces]);
-
-  const districtMap = useMemo(() => {
-    const entries =
-      (explore.options?.districts?.map((district) => [
-        String(district.district_id),
-        district,
-      ] as const) ?? []) as Array<readonly [string, DistrictOption]>;
-    return new Map<string, DistrictOption>(entries);
-  }, [explore.options?.districts]);
 
   useEffect(() => {
     let cancelled = false;
@@ -302,12 +298,11 @@ export const MonitoringMatrix = ({
 
         // Keep all rows; filtering/sorting happens per problem type for the ER view.
         setAllTableRows(rows);
-        setTableRows(rows);
         setSnapshotDateByVar(nextDates);
       })
       .catch((error) => {
         console.error(error);
-        if (!cancelled) setTableError("Failed to load monitoring table.");
+        if (!cancelled) setTableError("Failed to load monitoring data.");
       })
       .finally(() => {
         if (!cancelled) setTableLoading(false);
@@ -335,7 +330,8 @@ export const MonitoringMatrix = ({
     };
     for (const row of allTableRows) {
       for (const t of types) {
-        if (statusForType(t, row) !== "normal") out[t] += 1;
+        const status = statusForType(t, row);
+        if (status === "urgent" || status === "warning") out[t] += 1;
       }
     }
     return out;
@@ -346,7 +342,9 @@ export const MonitoringMatrix = ({
   }, [allTableRows]);
 
   const totalDistricts = allTableRows.length;
-  const normalDistricts = Math.max(0, totalDistricts - needsAttentionCount);
+  const normalDistricts = allTableRows.filter((row) =>
+    types.every((type) => statusForType(type, row) === "normal"),
+  ).length;
 
   // Choose a default type based on largest count once data is loaded.
   useEffect(() => {
@@ -366,52 +364,25 @@ export const MonitoringMatrix = ({
           ? "vci"
           : "temp_min";
   const asOfDate = snapshotDateByVar[asOfVar] || snapshotDateByVar.spi3 || "";
-
-  const typeAlerts = useMemo(() => {
-    const list = allTableRows
-      .map((r) => ({ row: r, status: statusForType(activeType, r) }))
-      .filter((x) => (showAllDistricts ? true : x.status !== "normal"));
-
-    const metric = (r: TableRow): number => {
-      if (activeType === "drought") return r.spi3 ?? 0;
-      if (activeType === "heat") return r.tempMax ?? 0;
-      if (activeType === "veg") return r.vci ?? (r.ndvi ?? 0);
-      return r.tempMin ?? 0;
-    };
-
-    const metricSort = (a: number, b: number) => {
-      if (activeType === "drought") return a - b; // more negative first
-      if (activeType === "heat") return b - a; // higher first
-      if (activeType === "veg") return a - b; // lower first
-      return a - b; // colder first
-    };
-
-    return list.sort((a, b) => {
-      const sd = severityRank[b.status] - severityRank[a.status];
-      if (sd !== 0) return sd;
-      return metricSort(metric(a.row), metric(b.row));
-    });
-  }, [activeType, allTableRows, showAllDistricts]);
-
-  const badgeClass = (status: ProblemStatus) => {
-    if (status === "urgent") {
-      return "bg-rose-50 text-rose-800 ring-1 ring-rose-200 dark:bg-rose-500/10 dark:text-rose-200 dark:ring-rose-500/20";
-    }
-    if (status === "warning") {
-      return "bg-amber-50 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:ring-amber-500/20";
-    }
-    return "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-200 dark:ring-emerald-500/20";
-  };
-
-  const statusLabel = (status: ProblemStatus) =>
-    status === "urgent" ? "URGENT" : status === "warning" ? "WARNING" : "NORMAL";
-
-  const metricValue = (row: TableRow): string => {
-    if (activeType === "drought") return row.spi3 !== undefined ? row.spi3.toFixed(2) : "—";
-    if (activeType === "heat") return row.tempMax !== undefined ? row.tempMax.toFixed(1) : "—";
-    if (activeType === "veg") return row.vci !== undefined ? `${row.vci.toFixed(0)}%` : row.ndvi !== undefined ? row.ndvi.toFixed(2) : "—";
-    return row.tempMin !== undefined ? row.tempMin.toFixed(1) : "—";
-  };
+  const mapDistricts = useMemo<MonitoringMapDistrict[]>(
+    () =>
+      allTableRows.map((row) => {
+        const value = metricForType(activeType, row);
+        const metricLabel =
+          activeType === "veg" && row.vci === undefined && row.ndvi !== undefined
+            ? "NDVI"
+            : metricLabelForType(activeType);
+        const precision = activeType === "heat" || activeType === "cold" ? 1 : 2;
+        return {
+          districtId: row.districtId,
+          districtName: row.districtName,
+          provinceName: row.provinceName,
+          status: statusForType(activeType, row),
+          metricText: value === undefined ? "No data" : `${metricLabel}: ${value.toFixed(precision)}`,
+        };
+      }),
+    [activeType, allTableRows],
+  );
 
   if (selectedRegion?.level !== "district") {
     return (
@@ -444,23 +415,6 @@ export const MonitoringMatrix = ({
               className="h-9 rounded-xl border border-rose-200 bg-white px-3 text-sm font-semibold text-rose-800 hover:bg-rose-50 dark:border-rose-500/30 dark:bg-slate-950 dark:text-rose-200 dark:hover:bg-rose-500/10"
             >
               Retry
-            </button>
-          </div>
-        ) : needsAttentionCount === 0 && !showAllDistricts ? (
-          <div className="mt-4 rounded-2xl border border-dashed border-emerald-200 bg-emerald-50/40 p-10 text-center dark:border-emerald-500/20 dark:bg-emerald-500/10">
-            <p className="text-xl font-extrabold text-emerald-900 dark:text-emerald-100">ALL CLEAR</p>
-            <p className="mt-2 text-sm font-medium text-emerald-900/80 dark:text-emerald-100/80">
-              No districts require attention.
-            </p>
-            <p className="mt-1 text-sm text-emerald-900/70 dark:text-emerald-100/70">
-              {totalDistricts}/{totalDistricts} districts showing normal conditions across all indicators.
-            </p>
-            <button
-              type="button"
-              onClick={() => setShowAllDistricts(true)}
-              className="mt-6 h-10 rounded-lg bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700"
-            >
-              View all districts anyway →
             </button>
           </div>
         ) : (
@@ -499,7 +453,6 @@ export const MonitoringMatrix = ({
                       type="button"
                       onClick={() => {
                         setActiveType(t);
-                        setShowAllDistricts(false);
                         setAlertsOnly(true);
                       }}
                       className={[
@@ -520,97 +473,13 @@ export const MonitoringMatrix = ({
             </div>
 
             <div className="mt-4 rounded-2xl border border-gray-200/70 bg-white/50 p-4 dark:border-slate-800/70 dark:bg-slate-950/20">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-slate-400">
-                    Districts with {labelForType(activeType).toLowerCase()} conditions ({countsByType[activeType] ?? 0})
-                  </p>
-                  <p className="mt-1 text-[11px] font-medium text-gray-500 dark:text-slate-400">
-                    {descriptionForType(activeType)}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  {!showAllDistricts ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowAllDistricts(true);
-                        setAlertsOnly(false);
-                      }}
-                      className="h-9 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold text-gray-800 hover:bg-gray-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:hover:bg-slate-900"
-                    >
-                      View all districts →
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowAllDistricts(false);
-                        setAlertsOnly(true);
-                      }}
-                      className="h-9 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold text-gray-800 hover:bg-gray-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:hover:bg-slate-900"
-                    >
-                      Hide normal districts ←
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {!showAllDistricts && (countsByType[activeType] ?? 0) === 0 ? (
-                <div className="mt-4 rounded-2xl border border-dashed border-gray-200 bg-white/60 p-8 text-center dark:border-slate-800 dark:bg-slate-950/25">
-                  <p className="text-lg font-semibold text-gray-900 dark:text-white">No alerts for this type</p>
-                  <p className="mt-1 text-sm text-gray-600 dark:text-slate-300">
-                    All districts are normal for {labelForType(activeType).toLowerCase()} conditions.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowAllDistricts(true);
-                      setAlertsOnly(false);
-                    }}
-                    className="mt-5 h-9 rounded-lg bg-gray-100 px-4 text-sm font-semibold text-gray-800 hover:bg-gray-200 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
-                  >
-                    View all districts anyway →
-                  </button>
-                </div>
-              ) : (
-                <div className="mt-4 overflow-hidden rounded-2xl border border-gray-200/70 dark:border-slate-800/70">
-                  <div className="monitoring-table__header grid grid-cols-4 gap-0 bg-gray-50 px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:bg-slate-900/40 dark:text-slate-400">
-                    <span className="truncate">District</span>
-                    <span className="truncate">Province</span>
-                    <span className="text-right">{metricLabelForType(activeType)}</span>
-                    <span className="text-right">Status</span>
-                  </div>
-                  <div className="divide-y divide-gray-200/70 dark:divide-slate-800/70">
-                    {typeAlerts.map(({ row, status }) => (
-                      <button
-                        key={row.districtId}
-                        type="button"
-                        onClick={() =>
-                          setSelectedRegion({
-                            level: "district",
-                            code: row.districtId,
-                            name: row.districtName,
-                            data_id: districtMap.get(row.districtId)?.data_id ?? undefined,
-                          })
-                        }
-                        className="monitoring-table__row grid w-full grid-cols-4 items-center gap-0 px-3 py-2 text-left text-sm hover:bg-gray-50 dark:hover:bg-slate-900/40"
-                      >
-                        <span className="truncate font-semibold text-gray-900 dark:text-white">{row.districtName}</span>
-                        <span className="truncate text-[13px] text-gray-600 dark:text-slate-300">{row.provinceName ?? "—"}</span>
-                        <span className="text-right tabular-nums text-[13px] text-gray-800 dark:text-slate-100">
-                          {metricValue(row)}
-                        </span>
-                        <span className="text-right">
-                          <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${badgeClass(status)}`}>
-                            {statusLabel(status)}
-                          </span>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-slate-400">
+                {descriptionForType(activeType)}
+              </p>
+              <MonitoringAlertMap
+                districts={mapDistricts}
+                problemType={labelForType(activeType)}
+              />
             </div>
           </>
         )}
