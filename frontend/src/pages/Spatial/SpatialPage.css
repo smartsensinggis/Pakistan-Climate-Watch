@@ -1,5 +1,21 @@
 @import "../../styles/tokens.css";
 
+body:has(.spatial-stage) {
+  overflow: hidden;
+}
+
+main:has(.spatial-stage) {
+  height: calc(100vh - 4rem);
+  overflow: hidden;
+  padding: 0.65rem 0.75rem;
+}
+
+main:has(.spatial-stage) > .space-y-6 {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .spatial-stage {
   display: grid;
   grid-template-columns: minmax(180px, 12%) minmax(0, 1fr);
@@ -18,9 +34,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1.5rem;
+  gap: 1rem;
   margin: 0 1rem;
-  padding: 1rem 1.25rem;
+  padding: 0.55rem 1rem;
   border: 1px solid rgba(19, 125, 117, 0.16);
   border-radius: 18px;
   background: linear-gradient(115deg, rgba(255, 255, 255, 0.96), rgba(235, 248, 246, 0.86));
@@ -87,8 +103,148 @@
   padding: 0.9rem 0.65rem !important;
   border: 1px solid rgba(100, 116, 139, 0.16) !important;
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.88) !important;
+  background: rgba(255, 255, 255, 0.94) !important;
   box-shadow: 0 5px 18px rgba(23, 52, 59, 0.045);
+}
+
+.spatial-controls-bar__title {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.spatial-controls-bar__stack,
+.spatial-controls,
+.spatial-control-group > .flex,
+.spatial-control-group .flex.items-end,
+.spatial-controls-bar__stack > .flex {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+  gap: 0.75rem;
+}
+
+.spatial-controls-bar .mx-2 {
+  display: none;
+}
+
+.spatial-location-field,
+.spatial-location-field > .relative {
+  width: 100%;
+  min-width: 0;
+}
+
+.spatial-location-field > .relative > button {
+  width: 100% !important;
+  max-width: none !important;
+}
+
+.spatial-select {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.spatial-select__trigger {
+  width: 100% !important;
+  max-width: none !important;
+  height: 36px;
+  border: 1px solid rgba(100, 116, 139, 0.28);
+  border-radius: 10px;
+  background: #fff;
+  color: #17343b;
+  padding: 0 0.65rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.spatial-location-field .spatial-select__trigger {
+  height: 32px;
+  border: 0;
+  background: transparent;
+  padding: 0 0.2rem;
+  box-shadow: none;
+}
+
+.spatial-select__menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 40;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid rgba(100, 116, 139, 0.2);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12);
+}
+
+.spatial-select__list {
+  max-height: 220px;
+  overflow: auto;
+  padding: 4px;
+}
+
+.spatial-select__option {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 32px;
+  margin: 0;
+  padding: 0.28rem 0.55rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #1e293b;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-align: left;
+  gap: 0.4rem;
+  cursor: pointer;
+}
+
+.spatial-select__option.is-active {
+  background: #137d75;
+  color: #fff;
+}
+
+.spatial-select__option:not(.is-active):hover {
+  background: #e7f4f2;
+}
+
+html.theme-dark .spatial-select__trigger,
+html.theme-dark .spatial-select__menu {
+  border-color: rgba(148, 163, 184, 0.22);
+  background: #111d2d;
+  color: #edf5f5;
+}
+
+html.theme-dark .spatial-location-field .spatial-select__trigger {
+  background: transparent;
+}
+
+html.theme-dark .spatial-select__option {
+  color: #edf5f5;
+}
+
+html.theme-dark .spatial-select__option:not(.is-active):hover {
+  background: rgba(148, 163, 184, 0.16);
+}
+
+.spatial-controls-bar .spatial-control-select,
+.spatial-controls-bar .spatial-date-control,
+.spatial-controls-bar .spatial-date-input,
+.spatial-controls-bar .spatial-download-button,
+.spatial-controls-bar .spatial-density-button {
+  width: 100%;
+  max-width: 100%;
 }
 
 .spatial-controls {
@@ -272,7 +428,7 @@
   border-radius: 20px;
   overflow: hidden;
   border: 1px solid rgba(100, 116, 139, 0.2);
-  background: var(--color-bg-card);
+  background: #0b1220;
   display: block;
   box-shadow: 0 8px 26px rgba(23, 52, 59, 0.075);
 }
@@ -329,11 +485,28 @@ html.theme-dark .spatial-map-shell {
 }
 
 @media (max-width: 760px) {
+  body:has(.spatial-stage) {
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  main:has(.spatial-stage) {
+    height: auto;
+    overflow: visible;
+    padding: 0.75rem;
+  }
+
+  main:has(.spatial-stage) > .space-y-6 {
+    height: auto;
+    overflow: visible;
+  }
+
   .spatial-stage {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto minmax(56vh, 1fr);
     height: auto;
-    min-height: calc(100vh - 130px);
+    min-height: 0;
+    overflow: visible;
     padding-bottom: 0.75rem;
   }
 
@@ -1021,18 +1194,24 @@ html.theme-dark .maplibregl-popup-tip {
 
 .spatial-modal__controls {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 16px;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .spatial-modal__controls label {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 0.75rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
   color: var(--color-text-secondary);
 }
 
@@ -1048,17 +1227,23 @@ html.theme-dark .maplibregl-popup-tip {
 
 .spatial-modal__range {
   display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
 }
 
 .spatial-modal__range button {
   border: 1px solid var(--color-border);
   background: transparent;
   color: var(--color-text-secondary);
-  padding: 8px 12px;
+  height: 32px;
+  padding: 0 10px;
   border-radius: 999px;
   font-size: 0.8rem;
+  white-space: nowrap;
+  flex: 0 0 auto;
   cursor: pointer;
 }
 
@@ -1170,7 +1355,7 @@ html.theme-dark .maplibregl-popup-tip {
 }
 
 .spatial-module--full .spatial-module__map {
-  border-radius: 24px 0 0 24px;
+  border-radius: 0;
 }
 
 .spatial-map-shell > .spatial-module--full {
@@ -1304,4 +1489,97 @@ html.theme-dark .spatial-module__header--inline {
   color: var(--color-text-primary);
   cursor: pointer;
   box-shadow: var(--shadow-soft-sm);
+}
+
+@media (max-width: 760px) {
+  .spatial-map-shell .spatial-modal__backdrop {
+    align-items: stretch;
+    padding: 8px;
+  }
+
+  .spatial-modal {
+    width: 100%;
+    height: 100%;
+    max-height: 100%;
+    padding: 12px;
+    gap: 8px;
+    border-radius: 14px;
+    overflow: auto;
+  }
+
+  .spatial-modal__header {
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .spatial-modal__header h3,
+  .spatial-modal__header p {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .spatial-modal__header h3 {
+    font-size: 1rem;
+  }
+
+  .spatial-modal__header button {
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    line-height: 1;
+  }
+
+  .spatial-modal__controls,
+  .spatial-modal__range {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  .spatial-modal__controls label {
+    flex: 1 1 100%;
+  }
+
+  .spatial-modal__controls select {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    height: 36px;
+  }
+
+  .spatial-modal__range {
+    flex: 1 1 100%;
+  }
+
+  .spatial-modal__range button {
+    flex: 1 1 calc(50% - 6px);
+    height: 36px;
+  }
+
+  .spatial-modal__chart {
+    min-height: 0;
+    padding: 8px;
+  }
+
+  .spatial-modal__chart .recharts-responsive-container {
+    height: 148px !important;
+  }
+
+  .spatial-modal__stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .spatial-modal__stats div {
+    padding: 8px;
+  }
+
+  .spatial-modal__stats strong {
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+  }
+
+  .spatial-modal__quick {
+    gap: 6px;
+  }
 }

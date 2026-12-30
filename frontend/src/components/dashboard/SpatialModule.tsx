@@ -593,6 +593,14 @@ export const SpatialModule = ({
     mergedBoundaries?: object;
     selectedRegion?: SelectedRegion;
   }>({});
+  const geoVersionRef = useRef(0);
+  const appliedGeoVersionRef = useRef(-1);
+  const seenGeoRef = useRef<object | undefined>(undefined);
+  if (seenGeoRef.current !== enrichedGeoJSON) {
+    seenGeoRef.current = enrichedGeoJSON;
+    geoVersionRef.current += 1;
+  }
+  latestDataRef.current = { enrichedGeoJSON, mergedBoundaries, selectedRegion: resolvedRegion };
 
   useEffect(() => {
     latestDataRef.current = { enrichedGeoJSON, mergedBoundaries, selectedRegion: resolvedRegion };
@@ -655,23 +663,36 @@ export const SpatialModule = ({
     const regionFilter = buildRegionFilter(region);
     
     if (map.getLayer(OUTLINE_LAYER_ID)) {
-      const showOutlines = region?.level === "district";
-      map.setLayoutProperty(OUTLINE_LAYER_ID, "visibility", showOutlines ? "visible" : "none");
-      if (showOutlines) {
-        map.setFilter(OUTLINE_LAYER_ID, regionFilter);
-        map.setPaintProperty(OUTLINE_LAYER_ID, "line-color", "#f97316");
-        map.setPaintProperty(OUTLINE_LAYER_ID, "line-opacity", 1);
-        map.setPaintProperty(OUTLINE_LAYER_ID, "line-width", 3.5);
+      const selectedCode = region?.level === "district" ? region.code ?? "" : "";
+      const outlineFilter = contextFilter ?? (region?.level === "district" ? regionFilter : null);
+      if (outlineFilter) {
+        map.setLayoutProperty(OUTLINE_LAYER_ID, "visibility", "visible");
+        map.setFilter(OUTLINE_LAYER_ID, outlineFilter);
+        map.setPaintProperty(OUTLINE_LAYER_ID, "line-color", [
+          "case",
+          ["==", ["get", "district_id"], selectedCode],
+          "#f97316",
+          "#1e293b",
+        ]);
+        map.setPaintProperty(OUTLINE_LAYER_ID, "line-opacity", [
+          "case",
+          ["==", ["get", "district_id"], selectedCode],
+          1,
+          0.7,
+        ]);
+        map.setPaintProperty(OUTLINE_LAYER_ID, "line-width", [
+          "case",
+          ["==", ["get", "district_id"], selectedCode],
+          3.5,
+          1.1,
+        ]);
       } else {
-        map.setPaintProperty(OUTLINE_LAYER_ID, "line-color", "#334155");
-        map.setPaintProperty(OUTLINE_LAYER_ID, "line-opacity", 0.3);
-        map.setPaintProperty(OUTLINE_LAYER_ID, "line-width", 0.6);
+        map.setLayoutProperty(OUTLINE_LAYER_ID, "visibility", "none");
       }
     }
 
     const noMatchBoundary: ExpressionSpecification = ["==", ["get", "province_id"], ""];
     let selectionBorderFilter: ExpressionSpecification = noMatchBoundary;
-    let selectionBorderSource = PAK_BOUNDARY_SOURCE;
     let selectionBorderLayerIds = [SELECTION_GLOW_ID, HIGHLIGHT_LAYER_ID];
     
     if (region?.level === "province") {
@@ -681,9 +702,7 @@ export const SpatialModule = ({
         ["==", ["get", "province_id"], region.code ?? ""],
       ];
     } else if (region?.level === "district") {
-      selectionBorderFilter = ["==", ["get", "district_id"], region.code ?? ""];
-      selectionBorderSource = SOURCE_ID;
-      selectionBorderLayerIds = [OUTLINE_LAYER_ID]; 
+      selectionBorderLayerIds = [];
     }
 
     for (const layerId of selectionBorderLayerIds) {
@@ -841,9 +860,21 @@ export const SpatialModule = ({
       // Instead, actively monitor and aggressively restore thematic layers if maplibre's engine dumps them during a basemap transition.
       const watcher = setInterval(() => {
         if (!map.isStyleLoaded()) return;
-        if (!map.getSource(SOURCE_ID) || !map.getLayer(FILL_LAYER_ID)) {
+        const missingLayers = !map.getSource(SOURCE_ID) || !map.getLayer(FILL_LAYER_ID);
+        if (missingLayers) {
           injectCustomLayers(map);
         }
+        const latest = latestDataRef.current;
+        const version = geoVersionRef.current;
+        if (!latest.enrichedGeoJSON || appliedGeoVersionRef.current === version) return;
+        const source = map.getSource(SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+        if (!source) return;
+        source.setData(latest.enrichedGeoJSON as GeoJSONFeatureCollection);
+        const boundsSource = map.getSource(PAK_BOUNDARY_SOURCE) as maplibregl.GeoJSONSource | undefined;
+        if (boundsSource && latest.mergedBoundaries) {
+          boundsSource.setData(latest.mergedBoundaries as GeoJSONFeatureCollection);
+        }
+        appliedGeoVersionRef.current = version;
       }, 200);
 
       mapRef.current = map;
@@ -866,31 +897,56 @@ export const SpatialModule = ({
 
 
 
-  // Standard React effect to update data sources and styles when props change (only if style is loaded)
+  // Apply choropleth colors once the style is ready. A load that arrives
+  // while the style is still settling used to be dropped, so the default
+  // measure stayed grey until the user changed the dropdown.
   useEffect(() => {
     if (!mapReady || !mapRef.current || !enrichedGeoJSON) return;
     const map = mapRef.current;
-    if (!map.isStyleLoaded()) return;
+    let cancelled = false;
 
-    const existingSource = map.getSource(SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
-    if (existingSource) {
-      existingSource.setData(enrichedGeoJSON as GeoJSONFeatureCollection);
-      const boundsSource = map.getSource(PAK_BOUNDARY_SOURCE) as maplibregl.GeoJSONSource | undefined;
-      if (boundsSource) boundsSource.setData(mergedBoundaries as GeoJSONFeatureCollection);
-    } else {
-      injectCustomLayers(map);
+    const apply = () => {
+      if (cancelled || !map.isStyleLoaded()) return false;
+
+      const existingSource = map.getSource(SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+      if (existingSource) {
+        existingSource.setData(enrichedGeoJSON as GeoJSONFeatureCollection);
+        const boundsSource = map.getSource(PAK_BOUNDARY_SOURCE) as maplibregl.GeoJSONSource | undefined;
+        if (boundsSource && mergedBoundaries) {
+          boundsSource.setData(mergedBoundaries as GeoJSONFeatureCollection);
+        }
+      } else {
+        injectCustomLayers(map);
+      }
+
+      if (map.getLayer(CHART_HIGHLIGHT_LAYER_ID)) {
+        map.setPaintProperty(CHART_HIGHLIGHT_LAYER_ID, "line-opacity", [
+          "case",
+          ["==", ["get", "district_id"], highlightDistrictId || ""],
+          1,
+          0,
+        ]);
+      }
+
+      applyFilters(map, resolvedRegion);
+      appliedGeoVersionRef.current = geoVersionRef.current;
+      return true;
+    };
+
+    if (apply()) {
+      return () => {
+        cancelled = true;
+      };
     }
 
-    if (map.getLayer(CHART_HIGHLIGHT_LAYER_ID)) {
-      map.setPaintProperty(CHART_HIGHLIGHT_LAYER_ID, "line-opacity", [
-        "case",
-        ["==", ["get", "district_id"], highlightDistrictId || ""],
-        1,
-        0,
-      ]);
-    }
-
-    applyFilters(map, resolvedRegion);
+    const retry = () => {
+      if (apply()) map.off("idle", retry);
+    };
+    map.on("idle", retry);
+    return () => {
+      cancelled = true;
+      map.off("idle", retry);
+    };
   }, [enrichedGeoJSON, mapReady, resolvedRegion, choroplethStats, variableId, mergedBoundaries, highlightDistrictId]);
 
   // Handle bounds shifting separately (Zoom-to-region logic)
@@ -898,7 +954,7 @@ export const SpatialModule = ({
     if (!mapReady || !mapRef.current) return;
     const map = mapRef.current;
 
-    const performZoom = () => {
+    const performZoom = (duration = 700) => {
       // If we have a specific region to zoom to
       if (resolvedRegion && resolvedRegion.code) {
         if (skipNextSelectionZoomRef.current) {
@@ -911,12 +967,21 @@ export const SpatialModule = ({
         const features = (enrichedGeoJSON as any).features;
         let found = false;
 
+        const selectedFeature = features.find((f: any) => {
+          const props = f.properties || {};
+          return resolvedRegion.level === "district"
+            ? String(props.district_id) === String(resolvedRegion.code)
+            : String(props.province_id) === String(resolvedRegion.code);
+        });
+        const provinceId = selectedFeature?.properties?.province_id;
+
         features.forEach((f: any) => {
           const props = f.properties || {};
-          const isMatch = (resolvedRegion.level === "district" && String(props.district_id) === String(resolvedRegion.code)) ||
-                          (resolvedRegion.level === "province" && String(props.province_id) === String(resolvedRegion.code));
-          
-          if (isMatch && f.geometry?.coordinates) {
+          const inView = resolvedRegion.level === "district"
+            ? provinceId != null && String(props.province_id) === String(provinceId)
+            : String(props.province_id) === String(resolvedRegion.code);
+
+          if (inView && f.geometry?.coordinates) {
             extendBounds(bounds, f.geometry.coordinates);
             found = true;
           }
@@ -924,28 +989,50 @@ export const SpatialModule = ({
         
         if (found && !bounds.isEmpty()) {
           map.fitBounds(bounds, { 
-            padding: resolvedRegion.level === "district" ? 80 : 40, 
-            duration: 1000,
-            maxZoom: resolvedRegion.level === "district" ? 9 : 7
+            padding: { top: 36, right: 36, bottom: 88, left: 36 },
+            duration,
+            maxZoom: 8,
           });
           return;
         }
         skipNextSelectionZoomRef.current = false;
       }
 
-      // Default: National fit if no specific region or region not found
+      // Fill the map window with Pakistan. A short wide canvas used to cap this
+      // at zoom 5.2, which left the districts too small to read.
       if (nationalBounds) {
         map.fitBounds(nationalBounds, {
-          padding: { top: 70, right: 70, bottom: 70, left: 70 },
-          duration: 1000,
-          maxZoom: 5.2,
+          padding: { top: 36, right: 36, bottom: 88, left: 36 },
+          duration,
         });
       }
     };
 
-    // Debounce or slightly delay to ensure sources/layers are settled if needed, 
-    // but usually mapReady covers it.
     performZoom();
+
+    const container = map.getContainer();
+    let frame = 0;
+    let lastW = 0;
+    let lastH = 0;
+    const observer = new ResizeObserver(() => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        const width = container.clientWidth;
+        const height = container.clientHeight;
+        if (width < 20 || height < 20) return;
+        if (Math.abs(width - lastW) < 8 && Math.abs(height - lastH) < 8) return;
+        lastW = width;
+        lastH = height;
+        map.resize();
+        performZoom(0);
+      });
+    });
+    observer.observe(container);
+
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, [mapReady, nationalBounds, resolvedRegion, enrichedGeoJSON]);
 
   useEffect(() => {
@@ -989,7 +1076,6 @@ export const SpatialModule = ({
         const label = props.metric_label as string | undefined;
         const date = props.metric_date ? new Date(props.metric_date).toLocaleDateString() : "—";
         
-        // Clear existing popup
         if (popupRef.current) {
           popupRef.current.remove();
           popupRef.current = null;

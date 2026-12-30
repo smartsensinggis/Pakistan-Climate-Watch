@@ -182,7 +182,7 @@ export const DashboardShell = ({
         </div>
       )}
 
-      <main className="relative z-10 space-y-4 bg-transparent p-4">
+      <main className="relative z-10 min-w-0 space-y-4 bg-transparent p-4">
           {renderedContent}
         </main>
     </div>

@@ -22,13 +22,17 @@ class Settings(BaseSettings):
     api_host: str = "0.0.0.0"
     api_port: int = 8000
     cors_origins_raw: str = Field(
-        default="http://localhost:5173,http://127.0.0.1:5173",
+        default="http://localhost:5173,http://127.0.0.1:5173, https://pak-climate-watch.onrender.com",
         validation_alias="CORS_ORIGINS",
         description="Comma-separated list of allowed CORS origins.",
     )
     redis_url: str = "redis://localhost:6379/0"
     cache_ttl: int = 3600
     log_level: str = "INFO"
+
+    # DuckDB otherwise sizes itself from the host, not the container limit.
+    duckdb_memory_limit: str = "256MB"
+    duckdb_threads: int = 1
 
     # Google Earth Engine
     gee_enabled: bool = True

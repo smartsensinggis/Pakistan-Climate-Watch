@@ -112,13 +112,25 @@ const createVectorMapPdf = (details: VectorPdfDetails): Blob => {
   const margin = 36;
   const mapFrame = { x: 38, y: 158, width: pageWidth - 76, height: 568 };
   const region = details.data.selectedRegion;
+  const selectedDistrict = details.data.featureCollection.features.find(
+    (feature) =>
+      region?.level === "district" &&
+      String(feature.properties?.district_id ?? "") === region.code,
+  );
+  const provinceId =
+    region?.level === "province"
+      ? region.code
+      : region?.level === "district"
+        ? String(selectedDistrict?.properties?.province_id ?? "")
+        : "";
   const allFeatures = details.data.featureCollection.features.filter((feature) => {
     if (!featurePolygons(feature).length) return false;
-    if (!region) return true;
-    const properties = feature.properties ?? {};
-    return region.level === "district"
-      ? String(properties.district_id ?? "") === region.code
-      : String(properties.province_id ?? "") === region.code;
+    if (!region || region.level === "national" || !provinceId) {
+      return region?.level === "district"
+        ? String(feature.properties?.district_id ?? "") === region.code
+        : true;
+    }
+    return String(feature.properties?.province_id ?? "") === provinceId;
   });
 
   if (!allFeatures.length) {
@@ -196,9 +208,21 @@ const createVectorMapPdf = (details: VectorPdfDetails): Blob => {
   commands.push(
     `q ${mapFrame.x} ${mapFrame.y} ${mapFrame.width} ${mapFrame.height} re W n`,
   );
-  for (const { feature, polygons } of projectedFeatures) {
+  const drawOrder = [
+    ...projectedFeatures.filter(
+      ({ feature }) => String(feature.properties?.district_id ?? "") !== region?.code,
+    ),
+    ...projectedFeatures.filter(
+      ({ feature }) =>
+        region?.level === "district" &&
+        String(feature.properties?.district_id ?? "") === region.code,
+    ),
+  ];
+  for (const { feature, polygons } of drawOrder) {
     const properties = feature.properties ?? {};
-    const isSelected = Boolean(region);
+    const isSelected =
+      region?.level === "district" &&
+      String(properties.district_id ?? "") === region.code;
     const strokeColor = isSelected ? "#e65100" : "#64748b";
     commands.push(
       `${pdfColor(String(properties.metric_color ?? "#e2e8f0"))} rg ${pdfColor(strokeColor)} RG ${(isSelected ? 1.8 : 0.55).toFixed(2)} w 1 J 1 j`,
@@ -495,37 +519,28 @@ const CommandSelect = ({
   }, [open]);
 
   return (
-    <div ref={rootRef} className="relative">
+    <div ref={rootRef} className="spatial-select">
       <button
         type="button"
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
-        className={[
-          "inline-flex h-8 items-center gap-2 rounded-xl bg-transparent px-2 text-left text-sm font-semibold text-gray-900",
-          "hover:bg-slate-100/70 disabled:opacity-60 disabled:hover:bg-transparent",
-          "dark:text-white dark:hover:bg-slate-800/60",
-          buttonClassName ?? "",
-        ].join(" ")}
+        className={["spatial-select__trigger inline-flex items-center gap-2 text-left", buttonClassName ?? ""].join(" ")}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
       >
         <span className="min-w-0 flex-1 truncate">{selected?.label ?? placeholder}</span>
-        <ChevronDown className="h-4 w-4 text-slate-500 dark:text-slate-300" />
+        <ChevronDown className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-300" />
       </button>
 
       {open ? (
         <div
           role="listbox"
-          className={[
-            "absolute z-50 mt-2 w-[260px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl",
-            "dark:border-slate-800 dark:bg-slate-950",
-            menuAlign === "right" ? "right-0" : "left-0",
-          ].join(" ")}
+          className={["spatial-select__menu", menuAlign === "right" ? "spatial-select__menu--right" : ""].join(" ")}
         >
-          <div className="max-h-64 overflow-auto py-1">
+          <div className="spatial-select__list">
             {options.length === 0 ? (
-              <div className="px-3 py-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+              <div className="px-3 py-2 text-xs font-medium text-slate-500">
                 {disabled ? "Disabled" : "No options"}
               </div>
             ) : (
@@ -539,15 +554,10 @@ const CommandSelect = ({
                       onChange(opt.value);
                       setOpen(false);
                     }}
-                    className={[
-                      "flex w-full items-center justify-between gap-3 px-3 py-2 text-sm",
-                      active
-                        ? "bg-primary-600 text-white"
-                        : "text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-900",
-                    ].join(" ")}
+                    className={["spatial-select__option", active ? "is-active" : ""].join(" ")}
                   >
                     <span className="truncate">{opt.label}</span>
-                    {active ? <Check className="h-4 w-4" /> : <span className="h-4 w-4" />}
+                    {active ? <Check className="h-3.5 w-3.5 shrink-0" /> : null}
                   </button>
                 );
               })
@@ -580,6 +590,9 @@ export const SpatialPage = () => {
   const [demographicsLoading, setDemographicsLoading] = useState(false);
   const [demographicsError, setDemographicsError] = useState<string>();
   const [showDensityLayer, setShowDensityLayer] = useState(false);
+  const [narrowScreen, setNarrowScreen] = useState(() =>
+    typeof window !== "undefined" && window.matchMedia("(max-width: 760px)").matches,
+  );
   const vectorDataRef = useRef<SpatialVectorExportData>();
   const mapRef = useRef<MapLibreMap | null>(null);
 
@@ -605,7 +618,19 @@ export const SpatialPage = () => {
     try {
       const exportData = vectorDataRef.current;
       const activeRegion = exportData.selectedRegion ?? selectedRegion;
-      const regionLabel = activeRegion?.name || "Pakistan";
+      const selectedFeature =
+        activeRegion?.level === "district"
+          ? exportData.featureCollection.features.find(
+              (feature) => String(feature.properties?.district_id ?? "") === activeRegion.code,
+            )
+          : undefined;
+      const provinceLabel = selectedFeature?.properties?.province_name
+        ? String(selectedFeature.properties.province_name)
+        : undefined;
+      const regionLabel =
+        activeRegion?.level === "district" && provinceLabel
+          ? provinceLabel
+          : activeRegion?.name || "Pakistan";
       const safeName = regionLabel.toLowerCase().replace(/[^a-z0-9]+/g, "-");
       const filename = `pakistan-climate-analytics-${safeName}-${variableId}-${normalizedDate || "latest"}.pdf`;
 
@@ -640,6 +665,7 @@ export const SpatialPage = () => {
       const subtitle = [
         `Data date: ${formattedDate}`,
         unit ? `Unit: ${unit}` : undefined,
+        activeRegion?.level === "district" ? `Highlighted district: ${activeRegion.name}` : undefined,
       ]
         .filter(Boolean)
         .join(" | ");
@@ -984,8 +1010,9 @@ export const SpatialPage = () => {
     rangePreset === "all" ? "All-time average" : `${rangePreset === "5y" ? "5-year" : "1-year"} average`;
 
   const controlsBar = (
-    <section className="spatial-controls-bar">
-      <header className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+    <section className="spatial-controls-bar" aria-label="Map layers and location">
+      <header className="spatial-controls-bar__stack">
+        <p className="spatial-controls-bar__title">Layers and location</p>
         <div className="spatial-controls">
           <div className="spatial-control-group">
             <span className="spatial-control-label">Choose a location</span>
@@ -1047,26 +1074,17 @@ export const SpatialPage = () => {
           </div>
 
           <div className="spatial-control-group spatial-control-group--measure">
-            <label className="sr-only" htmlFor="spatial-variable">
-              Climate measure
-            </label>
-            <span className="spatial-control-label" aria-hidden="true">Climate measure</span>
-            <select
-              id="spatial-variable"
-              className="spatial-control-select"
+            <span className="spatial-control-label">Climate measure</span>
+            <CommandSelect
               value={variableId}
               onChange={(event) => {
                 setVariableId(event.target.value);
                 setShowDensityLayer(false);
               }}
               disabled={!spatialOptions.length}
-            >
-              {spatialOptions.map((variable) => (
-                <option key={variable.id} value={variable.id}>
-                  {variable.name}
-                </option>
-              ))}
-            </select>
+              onChange={setVariableId}
+              ariaLabel="Climate measure"
+            />
           </div>
         </div>
 
@@ -1130,6 +1148,7 @@ export const SpatialPage = () => {
           </span>
         </div>
       </div>
+      <div className="spatial-workspace">
       {controlsBar}
       <div className="spatial-map-shell">
         <SpatialModule
@@ -1447,6 +1466,7 @@ export const SpatialPage = () => {
               )}
           </aside>
         )}
+      </div>
       </div>
     </section>
   );
